@@ -6,6 +6,12 @@
 
 # The Goose Programming Language
 
+> **Goosy fork:** this checkout adds compile-time-only capability contracts
+> (`cap`, `uses`, `provide`) and scalar refinement types (`type T = u8 where
+> ...`). All Goose memory-model and performance guarantees are unchanged.
+> See [docs/goosy.md](docs/goosy.md) for the extensions and
+> [docs/goosy-sync.md](docs/goosy-sync.md) for the upstream sync strategy.
+
 A memory-safe systems language with no heap allocator, garbage collector, or
 lifetime annotations. In this repository's benchmarks, Goose runs faster than
 C++ and Rust while using less memory.
