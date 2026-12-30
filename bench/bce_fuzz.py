@@ -26,7 +26,7 @@ a read past the end, so the two runs differ. Where the pass finds that a check
 can only fail it is an error, and the other run has to abort or not get to
 that line. Programs that differ are kept.
 
-  python bench/bce_fuzz.py [--exe build/Release/goose.exe] [--seed 1] [--count 200]
+  python bench/bce_fuzz.py [--exe build/Release/goosy.exe] [--seed 1] [--count 200]
 """
 
 import argparse
@@ -830,7 +830,7 @@ def unreached(exe, path, on, off):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--exe", default=str(ROOT / "build" / "Release" / "goose.exe"))
+    ap.add_argument("--exe", default=str(ROOT / "build" / "Release" / "goosy.exe"))
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--count", type=int, default=200)
     ap.add_argument("-j", "--jobs", type=int, default=max(1, (os.cpu_count() or 2) // 2))

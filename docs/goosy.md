@@ -1,5 +1,10 @@
 # Goosy language extensions
 
+**Author:** Simon Zheng.
+
+Technical blog: [From Scala contextual abstraction to Blood services: what
+Goosy adopts and what it leaves out](blog-scala-blood-goosy.md) (Chinese).
+
 Goosy is a fork of [Goose](https://github.com/aardappel/goose) that adds
 compile-time contracts for **capabilities** and **scalar refinements**. The
 extensions are deliberately front-end only: they do not add a heap, change
@@ -345,13 +350,13 @@ Direct checks:
 cd goosy
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
-./build/goose run test/typing/goosy_capabilities.goose
-./build/goose run test/typing/goosy_refinements.goose
-./build/goose run test/typing/goosy_explicit_handles.goose
-./build/goose --check test/errors_tc/goosy_cap_missing_use.goose   # exits 1
+./build/goosy run test/typing/goosy_capabilities.goose
+./build/goosy run test/typing/goosy_refinements.goose
+./build/goosy run test/typing/goosy_explicit_handles.goose
+./build/goosy --check test/errors_tc/goosy_cap_missing_use.goose   # exits 1
 test/blood-parity/run.sh
 test/blood-examples/run.sh
-python3 test/run_tests.py --exe build/goose --nocgen -j 4
+python3 test/run_tests.py --exe build/goosy --nocgen -j 4
 ```
 
 ## Implementation map

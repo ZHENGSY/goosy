@@ -6,7 +6,7 @@
 
 # The Goose Programming Language
 
-> **Goosy fork:** this checkout adds compile-time-only capability contracts
+> **Goosy fork (author: Simon Zheng):** this checkout adds compile-time-only capability contracts
 > (`cap`, `uses`, `provide`) and scalar refinement types (`type T = u8 where
 > ...`), inspired by the Blood language's effect system. All Goose
 > memory-model and performance guarantees are unchanged.
@@ -523,7 +523,7 @@ To install the standalone compiler (configure without `GOOSE_BUILTIN_LIBS`):
 ```bash
 cmake --install build --prefix /path/to/prefix --config Release
 ```
-The core install uses CMake's `GNUInstallDirs`: `bin/goose`,
+The core install uses CMake's `GNUInstallDirs`: `bin/goosy`,
 `lib/goose/tcclib` and `share/goose/stdlib` by default. These paths are
 resolved relative to the installed executable. Packagers may set
 `CMAKE_INSTALL_BINDIR`, `CMAKE_INSTALL_LIBDIR` and `CMAKE_INSTALL_DATADIR`.
@@ -539,7 +539,7 @@ without Git metadata or a substituted archive version, configure with
 The runner scripts prefer `build/Release`, then `build/RelWithDebInfo`, then
 `build`, then `build/Debug`. Pass `--exe` to select a specific compiler; use an
 explicit Debug executable when testing with compiler assertions enabled.
-The compiler is `build/goose` (`build/Release/goose.exe` with the Visual Studio
+The compiler is `build/goosy` (`build/Release/goosy.exe` with the Visual Studio
 generator), and it finds the standard library in the source tree it was built
 from. On Windows 10 version 1903 and later, its embedded manifest selects a
 UTF-8 process code page so compiler paths do not depend on the system locale.
@@ -550,7 +550,7 @@ Run a program directly from source, in-process, with no C compiler and no
 build step (`goose run` is the explicit form of the same command):
 
 ```bash
-build/goose samples/01_tour.goose
+build/goosy samples/01_tour.goose
 ```
 
 Or build an executable, which is written beside the source. The compiler
@@ -560,8 +560,8 @@ uses, including graphics. Programs that use threads must be built this way,
 since TinyCC cannot place thread-local storage.
 
 ```bash
-build/goose build samples/01_tour.goose && samples/01_tour
-build/goose build samples/27_gfx_cube.goose && samples/27_gfx_cube
+build/goosy build samples/01_tour.goose && samples/01_tour
+build/goosy build samples/27_gfx_cube.goose && samples/27_gfx_cube
 ```
 
 `goose check` only typechecks. `--debug` turns on the overflow, range and
@@ -658,6 +658,11 @@ License 2.0 notice for Goose-derived source files when redistributing this
 checkout.
 
 ## Authors
+
+**Simon Zheng**: Goosy author and maintainer — compile-time capabilities and
+`uses` contracts, scalar refinement types, static capability provisioning,
+explicit capability handles, tests, samples, documentation, and the Blood
+comparison suites.
 
 **Wouter van Oortmerssen**: Language Design, Compiler Design, Coding standards.
 [home](https://strlen.com/) page, [twitter](https://x.com/wvo).

@@ -37,7 +37,7 @@ from pathlib import Path
 
 
 def main():
-    exe = Path(__file__).resolve().parent / "_release" / "goose"
+    exe = Path(__file__).resolve().parent / "_release" / "goosy"
     if os.name == "nt":
         exe = exe.with_suffix(".exe")
     argv = [str(exe), *sys.argv[1:]]
@@ -62,7 +62,7 @@ def package(release, version, out, platform_name):
     if platform_name not in PLATFORM_TAGS:
         raise SystemExit(f"package_wheel: unsupported platform {platform_name!r}")
     tag = PLATFORM_TAGS[platform_name]
-    exe_name = "goose.exe" if platform_name == "windows-x64" else "goose"
+    exe_name = "goosy.exe" if platform_name == "windows-x64" else "goosy"
     release, out = release.resolve(), out.resolve()
     for rel in (exe_name, "stdlib/std.goose", "tcclib/include/tccdefs.h", "LICENSE"):
         if not (release / rel).is_file():

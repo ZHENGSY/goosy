@@ -7,7 +7,7 @@ it was built in is not there (main.cpp's StdlibDirs, jit.h's JitLibPath,
 builtin.h's BuiltinSrcDir and BuiltinPackageLinkFile), so a release is one
 directory:
 
-  goose[.exe]          the compiler, with the blessed packages compiled in
+  goosy[.exe]          the compiler, with the blessed packages compiled in
   stdlib/              the standard library
   tcclib/              TinyCC's headers and support archive, for in-process runs
   pkg/<package>/       each builtin package's Goose sources, sidecar, docs and
@@ -17,7 +17,7 @@ directory:
                        link-cc.rsp naming them relative to themselves
   docs/, samples/      as in this tree (less the samples' test harness)
   vscode/              the prebuilt VS Code extension
-  man/goose.1          the help as a man page (goose help --man)
+  man/goosy.1          the help as a man page (goose help --man)
   licenses/            the licenses of what the compiler and the packages'
                        libraries are built from
   README.md, LICENSE
@@ -165,12 +165,12 @@ def main():
 
     build = Path(args.build).resolve()
     out = Path(args.out).resolve()
-    exe_name = "goose" + EXE_SUFFIX
+    exe_name = "goosy" + EXE_SUFFIX
     exe = next((p for p in (build / args.config / exe_name, build / exe_name) if p.exists()), None)
     if not exe:
         fail(f"no {exe_name} under {build} for {args.config}")
     if out.exists():
-        if not (out / "man" / "goose.1").is_file():
+        if not (out / "man" / "goosy.1").is_file():
             fail(f"--out {out} is not a release directory this script wrote; remove it first")
         shutil.rmtree(out)
     out.mkdir(parents=True)
@@ -202,7 +202,7 @@ def main():
     if man.returncode != 0 or not man.stdout.startswith(b".TH GOOSE 1"):
         fail(f"goose help --man failed:\n{man.stderr.decode(errors='replace')}")
     (out / "man").mkdir()
-    (out / "man" / "goose.1").write_bytes(man.stdout)
+    (out / "man" / "goosy.1").write_bytes(man.stdout)
     print(f"wrote {out}")
 
 

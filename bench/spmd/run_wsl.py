@@ -3,7 +3,7 @@
 and clang in WSL, with the lane layer on and off.
 
 Run it on Windows. The Goose compiler under test (this tree's
-build/Release/goose.exe by default) writes standalone C for each kernel of
+build/Release/goosy.exe by default) writes standalone C for each kernel of
 bench/spmd/kernels and each test/codegen/spmd_*.goose, under build/spmd-wsl;
 then this script runs itself in WSL (`wsl.exe -e python3 ... --linux`),
 which builds every C file with each compiler at each level, with

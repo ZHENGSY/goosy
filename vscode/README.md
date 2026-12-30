@@ -122,7 +122,7 @@ ships inside the package.
 ## Compiler setup
 
 Build Goose separately. By default the extension looks in the workspace folder
-for `goose`, `build/Release/goose`, `build/Debug/goose`, and `build/goose` (with
+for `goosy`, `build/Release/goosy`, `build/Debug/goosy`, and `build/goosy` (with
 `.exe` on Windows), then uses `goose` on PATH. For another location, set
 `goose.compilerPath` to the executable, without shell quotes or arguments.
 
@@ -132,7 +132,7 @@ entry file so that checks and runs use the whole program:
 
 ```json
 {
-  "goose.compilerPath": "${workspaceFolder}/build/Release/goose.exe",
+  "goose.compilerPath": "${workspaceFolder}/build/Release/goosy.exe",
   "goose.entryFile": "samples/01_tour.goose",
   "goose.checkOnSave": true,
   "goose.checkTimeout": 15000,
@@ -145,7 +145,7 @@ when no folder is open. Settings can be configured per folder in a multi-root
 workspace. `goose.stdlibPath` supplies `--stdlib`; leave it empty to use Goose's
 usual lookup, including `GOOSE_STDLIB` and directories near the executable.
 The fallback import links also recognize the default CMake installation
-(`bin/goose` and `share/goose/stdlib` under the same prefix). They cannot read
+(`bin/goosy` and `share/goose/stdlib` under the same prefix). They cannot read
 the compiler's build-time paths, so set `goose.stdlibPath` or `GOOSE_STDLIB`
 if the fallback cannot locate a custom installation.
 

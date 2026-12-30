@@ -158,10 +158,10 @@ GOOSE_TESTS = {
 
 def goose_exe():
     for sub in ("Release", "", "RelWithDebInfo"):
-        p = REPO / "build" / sub / ("goose" + EXE)
+        p = REPO / "build" / sub / ("goosy" + EXE)
         if p.exists():
             return p
-    sys.exit("no goose binary under build/ (or pass --goose)")
+    sys.exit("no goosy binary under build/ (or pass --goose)")
 
 
 def build_goose(args):

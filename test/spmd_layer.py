@@ -8,7 +8,7 @@ reference is the same program over runtime.h's vector extensions, built by
 clang at the same level: lane counts differ between levels, so each level is
 compared with its own reference.
 
-    python test/spmd_layer.py [--exe build/Release/goose.exe] [--levels 128,256,512]
+    python test/spmd_layer.py [--exe build/Release/goosy.exe] [--levels 128,256,512]
                               [--cc clang,v145] [--keep DIR]
 
 The intrinsics are built by clang with -DGS_SPMD_INTRIN=1 and, with v145 in

@@ -82,10 +82,10 @@ def find_goose(explicit=None):
     # Routine runs should use an optimized compiler when one is available.
     # Correctness/CI runs that require assertions select Debug with --exe.
     for sub in ("Release", "RelWithDebInfo", "", "Debug"):
-        p = REPO_ROOT / "build" / sub / ("goose" + EXE_SUFFIX)
+        p = REPO_ROOT / "build" / sub / ("goosy" + EXE_SUFFIX)
         if p.exists():
             return p
-    sys.exit("no goose binary under build/ -- build it first, or pass --exe")
+    sys.exit("no goosy binary under build/ -- build it first, or pass --exe")
 
 
 # The compiler's own wording for a program the TinyCC backend cannot run yet.

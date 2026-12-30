@@ -106,7 +106,7 @@ jobs:
       - name: Test the release
         shell: bash
         run: |
-          python samples/run_samples.py --exe "dist/$RELEASE_NAME/goose${{ runner.os == 'Windows' && '.exe' || '' }}"
+          python samples/run_samples.py --exe "dist/$RELEASE_NAME/goosy${{ runner.os == 'Windows' && '.exe' || '' }}"
           if [ -e build/goose-home/pkg ]; then
             echo "the release fetched packages it has compiled in:"; ls -R build/goose-home/pkg | head -20; exit 1
           fi

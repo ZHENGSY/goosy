@@ -1,6 +1,7 @@
 # Blood effect-system parity fixtures
 
-These fixtures adapt Blood's effect-system golden tests to Goosy's compile-time
+These Goosy adaptations and their comparison report were authored by
+**Simon Zheng**. They adapt Blood's effect-system golden tests to Goosy's compile-time
 capability model. They are not a claim that Goosy implements Blood's runtime
 algebraic-effect handlers: they test that Goosy's static `uses` / `provide` /
 function-value checks preserve the observable outcomes (and rejection behavior)
@@ -26,12 +27,12 @@ test/blood-parity/run.sh
 or with an explicit compiler path:
 
 ```bash
-test/blood-parity/run.sh /path/to/goose
+test/blood-parity/run.sh /path/to/goosy
 ```
 
 The script checks 18 fixtures: 13 positive programs compared against their
 `// EXPECT:` lines, and 5 rejection fixtures whose `// error:` substrings must
-appear in `goose --check` output. All 18 pass.
+appear in `goosy --check` output. All 18 pass.
 
 ## Running Blood for comparison
 

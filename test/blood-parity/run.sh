@@ -4,15 +4,15 @@
 # Usage:
 #   test/blood-parity/run.sh [path/to/goose]
 #
-# GOOSE may also be set in the environment; it defaults to build/goose at the
+# GOOSE may also be set in the environment; it defaults to build/goosy at the
 # repository root. Positive fixtures declare their required output one line per
 # `// EXPECT:` marker. Rejection fixtures declare each required diagnostic
-# substring with `// error:` and must fail `goose --check`.
+# substring with `// error:` and must fail `goosy --check`.
 set -u
 
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
-goose="${1:-${GOOSE:-$root/build/goose}}"
+goose="${1:-${GOOSE:-$root/build/goosy}}"
 fixtures="$here/goosy"
 
 if [[ ! -x "$goose" ]]; then

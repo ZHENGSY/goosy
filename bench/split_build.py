@@ -1,6 +1,6 @@
 """Compare warm native builds of one pinned Goose program.
 
-Example: python bench/split_build.py --exe build/goose --runs 5 path/main.goose
+Example: python bench/split_build.py --exe build/goosy --runs 5 path/main.goose
 Add --verify-args (last, followed by the program's arguments, or nothing)
 to measure executable runtime and check its stdout. For a program that
 writes a deterministic output file, use --verify-output result.wasm and

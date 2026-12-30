@@ -34,7 +34,7 @@ aborts and with which exit code, where several iterations may abort. A
 mismatch is the lowering's where only lowered builds disagree, and the
 scalar builds' (the C compiler's, or Goose's scalar code) otherwise.
 
-  python test/spmd_fuzz.py [--exe build/Release/goose.exe] [--seed 1] [--count 500]
+  python test/spmd_fuzz.py [--exe build/Release/goosy.exe] [--seed 1] [--count 500]
                            [--jobs N] [--features stage1] [--keep-failing DIR]
   python test/spmd_fuzz.py --print SEED [--features ...]
   python test/spmd_fuzz.py --check FILE...

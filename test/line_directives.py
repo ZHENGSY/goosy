@@ -104,7 +104,7 @@ def check_line_directives(exe, base, jobs=8):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--exe", default=str(HERE.parent / "build" / ("goose" + tc.EXE_SUFFIX)))
+    ap.add_argument("--exe", default=str(HERE.parent / "build" / ("goosy" + tc.EXE_SUFFIX)))
     ap.add_argument("-j", "--jobs", type=int, default=8)
     args = ap.parse_args()
     try:

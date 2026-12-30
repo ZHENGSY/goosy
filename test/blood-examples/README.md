@@ -1,6 +1,7 @@
 # Blood 0.0.27 example adaptations
 
-This suite adapts the examples shipped with the installed Blood 0.0.27
+These Goosy adaptations and their comparison report were authored by
+**Simon Zheng**. This suite adapts the examples shipped with the installed Blood 0.0.27
 compiler to Goosy and checks them against outputs produced by that actual
 compiler. It is separate from [`../blood-parity/`](../blood-parity/README.md),
 which compares Goosy with the older `jkindrix/blood 0.2.0` algebraic-effect
@@ -41,12 +42,12 @@ From `goosy/` after building the Goosy compiler:
 test/blood-examples/run.sh
 ```
 
-The script uses `build/goose` and `~/.blood/bin/blood` by default. Override
+The script uses `build/goosy` and `~/.blood/bin/blood` by default. Override
 them with the `GOOSE` / `BLOOD` environment variables or pass a Goosy compiler
 path as the first argument:
 
 ```bash
-BLOOD=/path/to/blood test/blood-examples/run.sh /path/to/goose
+BLOOD=/path/to/blood test/blood-examples/run.sh /path/to/goosy
 ```
 
 It runs eight paired probes (each probe is a small Blood 0.0.27 package with

@@ -220,7 +220,7 @@ def table(cells, build, args):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--exe", default=str(ROOT / "build" / "Release" / "goose.exe"))
+    ap.add_argument("--exe", default=str(ROOT / "build" / "Release" / "goosy.exe"))
     ap.add_argument("--wsl", action="store_true", help="gcc and clang in WSL instead of the C compilers here")
     ap.add_argument("--cc", help="default clang,msvc, or gcc,clang in WSL")
     ap.add_argument("--levels", default="sse2,avx2,avx512")

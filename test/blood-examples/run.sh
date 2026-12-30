@@ -6,13 +6,13 @@
 #   test/blood-examples/run.sh [path/to/goose]
 #
 # Environment:
-#   GOOSE  override Goosy compiler (default: build/goose)
+#   GOOSE  override Goosy compiler (default: build/goosy)
 #   BLOOD  override Blood CLI (default: ~/.blood/bin/blood)
 set -u
 
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
-goose="${1:-${GOOSE:-$root/build/goose}}"
+goose="${1:-${GOOSE:-$root/build/goosy}}"
 blood="${BLOOD:-$HOME/.blood/bin/blood}"
 
 if [[ ! -x "$goose" ]]; then
@@ -64,7 +64,7 @@ compare_pair() {
     "$goose" run "$root/samples/$sample" > "$tmp/goosy-$id.out" 2> "$tmp/goosy-$id.err"
     local gcode=$?
     if [[ $gcode -ne 0 ]]; then
-        echo "FAIL $id (goose run exited $gcode)"
+        echo "FAIL $id (goosy run exited $gcode)"
         head -5 "$tmp/goosy-$id.err"
         fail=$((fail + 1))
         return

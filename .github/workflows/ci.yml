@@ -85,7 +85,7 @@ jobs:
       # breaks, which the formatter would report in every file.
       - name: Check formatting
         if: runner.os == 'Linux'
-        run: build/goose format --check samples stdlib
+        run: build/goosy format --check samples stdlib
 
       # The embedded runtime header (src/runtime_inline.h) is generated from
       # src/runtime/ (`goose --gen-runtime-header`); anyone editing the
@@ -95,12 +95,12 @@ jobs:
       - name: Check runtime header drift
         if: runner.os == 'Linux'
         run: |
-          build/goose --gen-runtime-header
+          build/goosy --gen-runtime-header
           git diff --exit-code -- src/runtime_inline.h \
             || (echo "::error::src/runtime_inline.h drifted from src/runtime/. Run: goose --gen-runtime-header, then commit the header." && exit 1)
 
       - name: Test
-        run: python test/run_tests.py --exe build/${{ runner.os == 'Windows' && 'Debug/goose.exe' || 'goose' }} --profile baseline --cc native --require-clang
+        run: python test/run_tests.py --exe build/${{ runner.os == 'Windows' && 'Debug/goosy.exe' || 'goosy' }} --profile baseline --cc native --require-clang
 
       - uses: actions/setup-node@v4
         with:
@@ -112,7 +112,7 @@ jobs:
       - name: Test the VS Code extension
         working-directory: vscode
         env:
-          GOOSE_TEST_COMPILER: ${{ github.workspace }}/build/${{ runner.os == 'Windows' && 'Debug/goose.exe' || 'goose' }}
+          GOOSE_TEST_COMPILER: ${{ github.workspace }}/build/${{ runner.os == 'Windows' && 'Debug/goosy.exe' || 'goosy' }}
         run: |
           npm ci --no-audit --no-fund
           npm test
@@ -151,4 +151,4 @@ jobs:
         run: cmake --build build-sanitize --parallel 2
 
       - name: Test compiler, generated C, runtime lifecycle and samples
-        run: python test/run_tests.py --exe build-sanitize/goose --profile sanitize --cc clang
+        run: python test/run_tests.py --exe build-sanitize/goosy --profile sanitize --cc clang

@@ -1,6 +1,6 @@
 # Keeping Goosy in sync with upstream Goose
 
-Goosy is maintained as a fork of `aardappel/goose` in this repository's
+Goosy is authored and maintained by **Simon Zheng**. It is maintained as a fork of `aardappel/goose` in this repository's
 `goosy/` directory. The original, untouched checkout used to create the fork
 is `../goose/`. The fork's history starts from Goose commit `7c8d016b`
 (`Speed up word counting with byte-set masks (#652)`), tagged locally as
@@ -91,14 +91,14 @@ Run from `goosy/`:
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 
-./build/goose run test/typing/goosy_capabilities.goose
-./build/goose run test/typing/goosy_refinements.goose
-./build/goose run test/typing/goosy_explicit_handles.goose
-./build/goose --roundtrip --check test/typing/goosy_capabilities.goose >/dev/null
-./build/goose format --verify test/typing/goosy_*.goose test/errors_tc/goosy_*.goose
+./build/goosy run test/typing/goosy_capabilities.goose
+./build/goosy run test/typing/goosy_refinements.goose
+./build/goosy run test/typing/goosy_explicit_handles.goose
+./build/goosy --roundtrip --check test/typing/goosy_capabilities.goose >/dev/null
+./build/goosy format --verify test/typing/goosy_*.goose test/errors_tc/goosy_*.goose
 
 # Full front-end and runtime regression suite (may be slow):
-python3 test/run_tests.py --exe build/goose --nocgen -j 4
+python3 test/run_tests.py --exe build/goosy --nocgen -j 4
 # Without --nocgen also builds and runs generated C and checks all samples.
 ```
 

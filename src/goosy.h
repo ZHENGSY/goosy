@@ -1,4 +1,5 @@
 // Goosy language extensions — compile-time-only helpers.
+// Author: Simon Zheng.
 //
 // This header holds the constant evaluator and validator for scalar
 // refinement types (`type Month = u8 where self >= 1 && self <= 12;`). The

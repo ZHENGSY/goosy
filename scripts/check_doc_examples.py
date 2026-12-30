@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compile every ```goose block of a markdown document with the compiler.
 
-    python scripts/check_doc_examples.py docs/reference.md [--run] [--exe build/goose] [-v]
+    python scripts/check_doc_examples.py docs/reference.md [--run] [--exe build/goosy] [-v]
 
 A block compiles as written or, failing that, wrapped: `import std;` in
 front, the block inside `fn main() { }`, or an empty `fn main() {}` after
@@ -38,7 +38,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def find_compiler():
-    exe = "goose.exe" if sys.platform == "win32" else "goose"
+    exe = "goosy.exe" if sys.platform == "win32" else "goosy"
     for d in ("build/Release", "build/RelWithDebInfo", "build", "build/Debug"):
         p = os.path.join(ROOT, d, exe)
         if os.path.exists(p):

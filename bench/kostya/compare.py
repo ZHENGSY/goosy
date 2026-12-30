@@ -89,7 +89,7 @@ def clang_tools():
 
 def goose_exe():
     for sub in ("Release", "", "RelWithDebInfo", "Debug"):
-        p = REPO / "build" / sub / ("goose" + EXE)
+        p = REPO / "build" / sub / ("goosy" + EXE)
         if p.exists():
             return p
     sys.exit("no goose binary under build/")

@@ -92,6 +92,10 @@ add_executable(goose
     src/gfx.h
 )
 
+# The compiler executable is named `goosy` for this fork. The CMake target
+# stays `goose` so the upstream build scripts and package helpers keep working.
+set_target_properties(goose PROPERTIES OUTPUT_NAME goosy)
+
 # Keep argv, CRT file access, filesystem paths and Win32's narrow APIs in
 # the same encoding as Goose strings. Windows 10 1903+ applies this before
 # the C runtime constructs argv; setlocale() in main would be too late.

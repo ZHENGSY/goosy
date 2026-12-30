@@ -9,7 +9,7 @@ loop wrongly found independent gives another result. A third run without the
 bounds-check pass, which infers nothing, is the reference for both. Programs
 that differ are kept.
 
-  python bench/indep_fuzz.py [--exe build/Release/goose.exe] [--seed 1] [--count 400]
+  python bench/indep_fuzz.py [--exe build/Release/goosy.exe] [--seed 1] [--count 400]
 
 With `--cc msvc` (or gcc, clang) each program is also built and run through
 that compiler, which acts on what it is told; slower, so give a small count.
@@ -281,7 +281,7 @@ def check(args, out, seed):
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--exe", default=str(ROOT / "build" / "Release" / "goose.exe"))
+    ap.add_argument("--exe", default=str(ROOT / "build" / "Release" / "goosy.exe"))
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--count", type=int, default=400)
     ap.add_argument("--cc", help="also build with this C compiler and run that")
