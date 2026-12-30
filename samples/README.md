@@ -130,16 +130,34 @@ byte-for-byte with these samples; the full mapping, inspection table, and
 intentional refinement non-equivalence are in
 [`test/blood-examples/README.md`](../test/blood-examples/README.md).
 
-| Sample | What it shows |
-|---|---|
-| [37_blood_memfs_defer](37_blood_memfs_defer.goose) | `hello`, memory filesystem, test clock/env/capture layers, fresh provider state, and LIFO `defer` cleanup adapted from Blood's `hello`, `memfs`, and `defer` examples. |
-| [38_blood_top3](38_blood_top3.goose) | `name,score` parsing, dictionary totals, ranked top-three output, and mocked `Env`/`Fs`/`Stdio` layers adapted from Blood's `top3` example. |
-| [39_blood_cli](39_blood_cli.goose) | Small `-n`/`--count` and positional CLI parser served through `Env`/`Stdio` capabilities with captured output and exit codes, adapted from Blood's `cli` example. |
-| [40_blood_tasks](40_blood_tasks.goose) | `Tasks` capability provided as deterministic or pool namespaces, structured all/race behavior, and ordered parallel byte popcount/order examples from Blood's `concurrency` and `par_bytes_tests` examples. |
-| [41_blood_kv_protocol](41_blood_kv_protocol.goose) | Line-framed `SET`/`GET`/`DEL` protocol, word counting, and HTTP response framing adapted from Blood's `kqueue_server` and `io` examples (the socket/poller loop is omitted). |
-| [42_blood_text_filters](42_blood_text_filters.goose) | Raw-byte line numbering, ASCII shouting, byte-key counting, and first-field grouping reports adapted from Blood's `filter`, `byte_keys`, and `bytes` examples. |
-| [43_blood_refinements](43_blood_refinements.goose) | Blood's `Percent = u64 where self <= 100` refinement: compile-time constants in Goosy, an explicit runtime helper mirroring `.check`, and the documented difference from Blood's runtime trap. |
-| [44_blood_nested_layers](44_blood_nested_layers.goose) | Nested lexical `provide` scopes for Host/Http layers, distilled from the layer wiring in Blood's standalone `easyracer` and `llm-gateway` examples. |
+| Blood example(s) | Goosy program | Blood comparison probe | What it shows |
+|---|---|---|---|
+| `hello.blood`, `memfs.blood`, `defer.blood` | [37_blood_memfs_defer.goose](37_blood_memfs_defer.goose) | [b37_memfs_defer/main.blood](../test/blood-examples/blood/b37_memfs_defer/main.blood) | Greeting, memory filesystem, test clock/env/capture layers, fresh provider state, and LIFO `defer` cleanup. |
+| `top3.blood` | [38_blood_top3.goose](38_blood_top3.goose) | [b38_top3/main.blood](../test/blood-examples/blood/b38_top3/main.blood) | `name,score` parsing, dictionary totals, ranked top-three output, and mocked `Env`/`Fs`/`Stdio` layers. |
+| `cli/main.blood` | [39_blood_cli.goose](39_blood_cli.goose) | [b39_cli/main.blood](../test/blood-examples/blood/b39_cli/main.blood) | Small `-n`/`--count` and positional CLI parser served through `Env`/`Stdio` capabilities with captured output and exit codes. |
+| `concurrency.blood`, `par_bytes_tests.blood` | [40_blood_tasks.goose](40_blood_tasks.goose) | [b40_tasks/main.blood](../test/blood-examples/blood/b40_tasks/main.blood) | `Tasks` capability provided as deterministic or pool namespaces, structured all/race behavior, and ordered parallel byte popcount/order. |
+| `kqueue_server.blood`, `io.blood` | [41_blood_kv_protocol.goose](41_blood_kv_protocol.goose) | [b41_kv_protocol/main.blood](../test/blood-examples/blood/b41_kv_protocol/main.blood) | Line-framed `SET`/`GET`/`DEL` protocol, word counting, and HTTP response framing (the socket/poller loop is omitted). |
+| `filter.blood`, `byte_keys.blood`, `bytes.blood` | [42_blood_text_filters.goose](42_blood_text_filters.goose) | [b42_text_filters/main.blood](../test/blood-examples/blood/b42_text_filters/main.blood) | Raw-byte line numbering, ASCII shouting, byte-key counting, and first-field grouping reports. |
+| Blood guide `Percent` refinement | [43_blood_refinements.goose](43_blood_refinements.goose) | [b43_refinements/main.blood](../test/blood-examples/blood/b43_refinements/main.blood) | `Percent = u64 where self <= 100`: compile-time constants in Goosy, an explicit runtime helper mirroring `.check`, and the documented difference from Blood's runtime trap. |
+| standalone `easyracer` / `llm-gateway` layer patterns | [44_blood_nested_layers.goose](44_blood_nested_layers.goose) | [b44_nested_layers/main.blood](../test/blood-examples/blood/b44_nested_layers/main.blood) | Nested lexical `provide` scopes for Host/Http layers, distilled from the standalone examples. |
+
+Run comparison (`test/blood-examples/run.sh` from the `goosy/` directory):
+
+```text
+PASS b37_memfs_defer <-> 37_blood_memfs_defer.goose
+PASS b38_top3 <-> 38_blood_top3.goose
+PASS b39_cli <-> 39_blood_cli.goose
+PASS b40_tasks <-> 40_blood_tasks.goose
+PASS b41_kv_protocol <-> 41_blood_kv_protocol.goose
+PASS b42_text_filters <-> 42_blood_text_filters.goose
+PASS b43_refinements <-> 43_blood_refinements.goose
+PASS b44_nested_layers <-> 44_blood_nested_layers.goose
+--- refinement trap/check pair ---
+PASS b43_trap (Blood runtime trap, exit 101)
+PASS goosy/percent_trap.goose (compile-time rejection)
+---
+blood examples: 10/10 checks passed
+```
 
 ## The GPU
 

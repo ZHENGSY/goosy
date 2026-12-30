@@ -70,6 +70,21 @@ blood examples: 10/10 checks passed
 
 ## Paired adaptations
 
+### Sample-to-probe map
+
+| Blood example(s) | Goosy program | Blood comparison probe |
+|---|---|---|
+| `hello.blood`, `memfs.blood`, `defer.blood` | [`samples/37_blood_memfs_defer.goose`](../../samples/37_blood_memfs_defer.goose) | [`blood/b37_memfs_defer/main.blood`](blood/b37_memfs_defer/main.blood) |
+| `top3.blood` | [`samples/38_blood_top3.goose`](../../samples/38_blood_top3.goose) | [`blood/b38_top3/main.blood`](blood/b38_top3/main.blood) |
+| `cli/main.blood` | [`samples/39_blood_cli.goose`](../../samples/39_blood_cli.goose) | [`blood/b39_cli/main.blood`](blood/b39_cli/main.blood) |
+| `concurrency.blood`, `par_bytes_tests.blood` | [`samples/40_blood_tasks.goose`](../../samples/40_blood_tasks.goose) | [`blood/b40_tasks/main.blood`](blood/b40_tasks/main.blood) |
+| `kqueue_server.blood`, `io.blood` | [`samples/41_blood_kv_protocol.goose`](../../samples/41_blood_kv_protocol.goose) | [`blood/b41_kv_protocol/main.blood`](blood/b41_kv_protocol/main.blood) |
+| `filter.blood`, `byte_keys.blood`, `bytes.blood` | [`samples/42_blood_text_filters.goose`](../../samples/42_blood_text_filters.goose) | [`blood/b42_text_filters/main.blood`](blood/b42_text_filters/main.blood) |
+| Blood guide `Percent` refinement | [`samples/43_blood_refinements.goose`](../../samples/43_blood_refinements.goose) | [`blood/b43_refinements/main.blood`](blood/b43_refinements/main.blood) |
+| standalone `easyracer` / `llm-gateway` layer patterns | [`samples/44_blood_nested_layers.goose`](../../samples/44_blood_nested_layers.goose) | [`blood/b44_nested_layers/main.blood`](blood/b44_nested_layers/main.blood) |
+
+### Adaptation details
+
 | Goosy sample | Blood source examples | Probe | Goosy adaptation | Observed result |
 |---|---|---|---|---|
 | `37_blood_memfs_defer.goose` | `hello.blood`, `memfs.blood`, `defer.blood` | `blood/b37_memfs_defer` | Capabilities `Fs`, `Stdio`, `Clock`, `Env`; `MemFs`, `Capture`, `TestClock`, `TestEnv` mocks; nested helper under lexical `provide`; `defer` LIFO cleanup and failure-conditioned cleanup | Identical output |
