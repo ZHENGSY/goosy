@@ -6,3 +6,5 @@ samples/*.pgm
 samples/*.png
 __pycache__
 .fetchcontent-cache
+
+.DS_Store

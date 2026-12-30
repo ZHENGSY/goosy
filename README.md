@@ -8,9 +8,12 @@
 
 > **Goosy fork:** this checkout adds compile-time-only capability contracts
 > (`cap`, `uses`, `provide`) and scalar refinement types (`type T = u8 where
-> ...`). All Goose memory-model and performance guarantees are unchanged.
-> See [docs/goosy.md](docs/goosy.md) for the extensions and
-> [docs/goosy-sync.md](docs/goosy-sync.md) for the upstream sync strategy.
+> ...`), inspired by the Blood language's effect system. All Goose
+> memory-model and performance guarantees are unchanged.
+> See [docs/goosy.md](docs/goosy.md) for the extensions,
+> [test/blood-parity/README.md](test/blood-parity/README.md) for the Blood
+> comparison, and [docs/goosy-sync.md](docs/goosy-sync.md) for the upstream
+> sync strategy.
 
 A memory-safe systems language with no heap allocator, garbage collector, or
 lifetime annotations. In this repository's benchmarks, Goose runs faster than
@@ -644,7 +647,13 @@ namespace privacy, and more OS/library access. Open items are tracked in the
 
 ## License
 
-Goose is licensed under the [Apache License, Version 2.0](LICENSE).
+Goose is licensed under the [Apache License, Version 2.0](LICENSE). Goosy's
+original additions (compile-time capability/refinement extensions, their tests,
+and documentation) are released under the MIT No Anthropic License (MITNA) in
+[LICENSE-MITNA](LICENSE-MITNA); the Goosy workspace overview at the parent
+directory carries the same MITNA text in its `LICENSE`. Retain the Apache
+License 2.0 notice for Goose-derived source files when redistributing this
+checkout.
 
 ## Authors
 

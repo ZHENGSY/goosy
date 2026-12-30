@@ -19,6 +19,40 @@ The features are implemented in the order described by the Goosy design note:
 All new syntax words (`cap`, `uses`, `provide`, `where`) are **contextual**:
 existing programs that use them as ordinary identifiers continue to compile.
 
+## Influence from Blood
+
+Goosy's effect-related design was compared directly against
+[`jkindrix/blood`](https://github.com/jkindrix/blood) at commit
+`3ceccbd2d0a57d43bf6d45a197fdc90d553eddf2` (2026-12-12). Blood is a systems
+language with algebraic effects, handlers, row polymorphism, linear types, and
+multiple dispatch. Goosy borrows the static-contract ideas while deliberately
+omitting the runtime machinery:
+
+- Blood's `/ {Effect}` function annotations and "inferred effects must be a
+  subset of declared effects" rule correspond to Goosy's `uses { ... }` clause
+  and call-site capability check.
+- Blood's directional effect subtyping (`pure <: effectful`, not the reverse)
+  is preserved for Goosy function values: a pure function is accepted where a
+  capability-using callee expects a handle, but an effectful function passed to
+  a callee lacking the capability is rejected at instantiation.
+- Blood's `with Handler handle { ... }` discharges effects dynamically through
+  handler frames and continuations. Goosy instead provides `provide { Cap = Impl }`
+  as a lexical, compile-time discharge and redirection: no handler frame,
+  continuation capture, evidence table, or runtime dispatch is generated.
+- Goosy does not implement `perform`/`resume`, aborting handlers, handler state
+  or return clauses, effect parameters, or row variables. Those are documented
+  as deliberate limits; the P3 explicit-handle pattern is the interim
+  substitute for effect polymorphism.
+
+The adapted Blood golden tests, their 18 Goosy fixtures, the exact Blood
+bootstrap-vs-Goosy result table, and the mapping notes live in
+[`../test/blood-parity/README.md`](../test/blood-parity/README.md). The runner
+checks all 18 fixtures:
+
+```bash
+test/blood-parity/run.sh
+```
+
 ## P0: capabilities and `uses`
 
 A capability is an opaque, compile-time tag:
@@ -281,6 +315,9 @@ effect-set polymorphism open for a later iteration.
 - `test/errors/goosy_*.goose` — parse/declaration-resolution rejections
   (duplicate clauses or capabilities, unknown capability/namespace, invalid
   refinement base or predicate).
+- `test/blood-parity/goosy/*.goose` — 13 positive and 5 rejection adaptations
+  of Blood's effect-system golden tests, with comparison notes in
+  `test/blood-parity/README.md`.
 
 Expected outputs are in `test/expected/goosy_*.out`.
 
@@ -294,6 +331,7 @@ cmake --build build
 ./build/goose run test/typing/goosy_refinements.goose
 ./build/goose run test/typing/goosy_explicit_handles.goose
 ./build/goose --check test/errors_tc/goosy_cap_missing_use.goose   # exits 1
+test/blood-parity/run.sh
 python3 test/run_tests.py --exe build/goose --nocgen -j 4
 ```
 
