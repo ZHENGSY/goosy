@@ -108,21 +108,27 @@ runtime model are dropped or moved to Proposed.
 **Goal:** get more compile-time value from scalar refinements while keeping
 them constant/proof-based and free of runtime traps.
 
-Candidate scope:
+Research and design note: [`goosy-m2-design.md`](goosy-m2-design.md).
 
-1. **Wider compile-time evaluation.** Fold more compile-time scalar
-   expressions at fit sites (for example named `const` values and simple
-   immutable constant propagation), without introducing runtime checks or
-   changing non-constant acceptance rules.
-2. **Refinement diagnostics.** Detect obviously unsatisfiable or redundant
-   predicates in alias chains where the small evaluator can decide them, and
-   report the failing link clearly.
-3. **Integration with Goose proof facts.** Explore whether refinement
-   information can supply facts to existing `requires`/`ensures` checks
-   without duplicating or weakening Goose's proof system.
-4. **Match/exhaustiveness hints.** Evaluate refinement-aware diagnostics for
-   `match` patterns where they can be decided at compile time; do not insert
-   runtime checks.
+Work status:
+
+1. **Wider compile-time evaluation — implemented.** Immutable locals whose
+   initializers the checker folds and constant expressions over them are now
+   evaluated at fit sites; mutable values stay runtime values. Covered by
+   `test/typing/goosy_refinement_constants.goose` and the local-let rejection
+   fixtures.
+2. **Refinement diagnostics — implemented.** Conservative numeric range and
+   boolean truth-table analysis reports clearly unsatisfiable predicates as
+   errors and non-narrowing/tautological predicates as warnings. Covered by
+   `test/typing/goosy_refinement_diagnostics.goose` and the refinement
+   rejection fixtures.
+3. **Integration with Goose proof facts — deferred after design review.**
+   Since non-constant values are accepted unchecked, treating a refined type
+   as a runtime proof fact would be unsound without runtime checks or a full
+   verifier. The soundness boundary is recorded in the M2 design note.
+4. **Match/exhaustiveness hints — deferred.** No sound, cheap way to use
+   constant-only predicates in existing base-scalar exhaustiveness checking
+   without misleading diagnostics; left for a later design.
 
 **Exit criteria:** a design note proving the feature stays front-end-only;
 soundness review showing non-constant values are never rejected by accident;

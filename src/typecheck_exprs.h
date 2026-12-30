@@ -1267,25 +1267,30 @@ inline void GoosyCheckRefinement(TypeCheck &tc, const Val &v, TypeExpr *dt, Node
     auto a = dt ? dt->refine : nullptr;
     if (!a) return;
     RVal self;
+    bool have = false;
     if (v.ck == CK_INT) {
         self.kind = RVal::RK_INT;
         self.i = v.ival;
         self.uns = v.uns;
+        have = true;
     } else if (v.ck == CK_FLT) {
         self.kind = RVal::RK_FLT;
         self.f = v.fval;
+        have = true;
     } else if (auto b = Is<BoolLit>(n)) {
         self.kind = RVal::RK_BOOL;
         self.b = b->val;
-    } else if (dt && dt->kind == TY_BOOL) {
-        // A boolean constant expression (`!true`, `1 < 2`): fold it with the
-        // same compile-time evaluator so the predicate sees its value.
-        RVal probe;
-        if (!GoosyEvalRefinement(n, self, probe) || probe.kind != RVal::RK_BOOL) return;
-        self = probe;
+        have = true;
     } else {
-        return;
+        // A constant expression or an immutable local whose value the checker
+        // folded (`let x: u8 = 13;`): evaluate it with the same compile-time
+        // evaluator without changing what ordinary code emits.
+        RVal probe;
+        if (!GoosyEvalValue(n, nullptr, probe)) return;
+        self = probe;
+        have = true;
     }
+    if (!have) return;
     // A refinement declared over another refinement carries both predicates.
     for (auto cur = a; cur; cur = cur->refinebase) {
         if (!cur->where) continue;

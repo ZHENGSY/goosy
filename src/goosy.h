@@ -1,14 +1,14 @@
 // Goosy language extensions — compile-time-only helpers.
 // Author: Simon Zheng.
 //
-// This header holds the constant evaluator and validator for scalar
-// refinement types (`type Month = u8 where self >= 1 && self <= 12;`). The
-// predicate language is deliberately small: literals, `self`, unary + - ! ~,
-// arithmetic, shifts, bitwise operators, comparisons and &&/||. Anything
-// outside it is a compile-time error at the alias. Non-constant values are
-// accepted (the refinement is a compile-time contract on constants, not a
-// runtime check), so the evaluator returning false for a value simply means
-// the predicate could not be decided for it.
+// This header holds the constant evaluator, validator, and simple predicate
+// analysis for scalar refinement types (`type Month = u8 where self >= 1 &&
+// self <= 12;`). The predicate language is deliberately small: literals,
+// `self`, unary + - ! ~, arithmetic, shifts, bitwise operators, comparisons
+// and &&/||. Anything outside it is a compile-time error at the alias.
+// Non-constant values are accepted (the refinement is a compile-time contract
+// on constants, not a runtime check), so the evaluator returning false for a
+// value simply means the predicate could not be decided for it.
 #pragma once
 
 namespace goose {
@@ -63,9 +63,11 @@ inline bool GoosyValidateRefinement(const Node *n, string &why) {
     return false;
 }
 
-// Evaluates a refinement predicate with `self` bound to self. False means the
-// expression could not be folded (not that the predicate failed).
-inline bool GoosyEvalRefinement(const Node *n, const RVal &self, RVal &out) {
+// Evaluates a predicate or constant expression. `self` is null for a fit-site
+// expression: only literals, constant operators, and immutable constants whose
+// values the checker knows can then be folded. False means the expression
+// could not be folded (not that it is false).
+inline bool GoosyEvalValue(const Node *n, const RVal *self, RVal &out) {
     if (!n) return false;
     if (auto il = Is<IntLit>(n)) {
         out = {};
@@ -87,12 +89,34 @@ inline bool GoosyEvalRefinement(const Node *n, const RVal &self, RVal &out) {
         return true;
     }
     if (Is<SelfRef>(n)) {
-        out = self;
+        if (!self) return false;
+        out = *self;
         return true;
+    }
+    if (auto id = Is<Ident>(n)) {
+        if (!self) {
+            auto vd = id->vdef;
+            if (!vd || vd->isvar || !vd->constknown || vd->constnot) return false;
+            // A writable reference to the binding or to a constant it read
+            // could change the value, so do not treat it as fixed.
+            for (auto d = vd; d; d = d->constfrom)
+                if (d->refwrite) return false;
+            out = {};
+            if (vd->constflt) {
+                out.kind = RVal::RK_FLT;
+                out.f = vd->constfval;
+                return true;
+            }
+            out.kind = RVal::RK_INT;
+            out.i = vd->constval;
+            out.uns = vd->constuns;
+            return true;
+        }
+        return false;
     }
     if (auto u = Is<Unary>(n)) {
         RVal c;
-        if (!GoosyEvalRefinement(u->child, self, c)) return false;
+        if (!GoosyEvalValue(u->child, self, c)) return false;
         out = c;
         if (u->op == T_PLUS) {
             if (c.kind == RVal::RK_INT || c.kind == RVal::RK_FLT) return true;
@@ -125,7 +149,7 @@ inline bool GoosyEvalRefinement(const Node *n, const RVal &self, RVal &out) {
         RVal l, r;
         // Short-circuit logical operators keep the right side optional.
         if (b->op == T_ANDAND || b->op == T_OROR) {
-            if (!GoosyEvalRefinement(b->left, self, l) || l.kind != RVal::RK_BOOL) return false;
+            if (!GoosyEvalValue(b->left, self, l) || l.kind != RVal::RK_BOOL) return false;
             if (b->op == T_ANDAND && !l.b) {
                 out = {};
                 out.kind = RVal::RK_BOOL;
@@ -138,14 +162,14 @@ inline bool GoosyEvalRefinement(const Node *n, const RVal &self, RVal &out) {
                 out.b = true;
                 return true;
             }
-            if (!GoosyEvalRefinement(b->right, self, r) || r.kind != RVal::RK_BOOL) return false;
+            if (!GoosyEvalValue(b->right, self, r) || r.kind != RVal::RK_BOOL) return false;
             out = {};
             out.kind = RVal::RK_BOOL;
             out.b = r.b;
             return true;
         }
-        if (!GoosyEvalRefinement(b->left, self, l) ||
-            !GoosyEvalRefinement(b->right, self, r))
+        if (!GoosyEvalValue(b->left, self, l) ||
+            !GoosyEvalValue(b->right, self, r))
             return false;
         if (l.kind == RVal::RK_INT && r.kind == RVal::RK_INT) {
             bool uns = l.uns || r.uns;
@@ -224,6 +248,189 @@ inline bool GoosyEvalRefinement(const Node *n, const RVal &self, RVal &out) {
         return false;
     }
     return false;
+}
+
+// Evaluates a refinement predicate with `self` bound to self. False means the
+// expression could not be folded (not that the predicate failed).
+inline bool GoosyEvalRefinement(const Node *n, const RVal &self, RVal &out) {
+    return GoosyEvalValue(n, &self, out);
+}
+
+// A conservative range analysis for simple scalar predicates. `complete` is
+// true only when every conjunct was understood as a range constraint on
+// `self`; unsupported predicates therefore never produce false positives.
+struct RefineBounds {
+    bool is_flt = false;
+    bool is_bool = false;
+    bool complete = true;
+    bool haslo = false, hashi = false;
+    bool lo_open = false, hi_open = false;
+    int64_t ilo = 0, ihi = 0;
+    double flo = 0, fhi = 0;
+};
+
+inline RefineBounds GoosyBaseBounds(const TypeExpr *t) {
+    RefineBounds b;
+    if (!t) {
+        b.complete = false;
+        return b;
+    }
+    if (t->kind == TY_BOOL) {
+        b.is_bool = true;
+        return b;
+    }
+    if (t->kind == TY_FLT) {
+        b.is_flt = true;
+        return b;
+    }
+    if (t->kind == TY_INT) {
+        auto [lo, hi] = IntRange(t->intstorage);
+        b.haslo = b.hashi = true;
+        b.ilo = lo;
+        b.ihi = hi;
+        return b;
+    }
+    b.complete = false;
+    return b;
+}
+
+inline bool GoosyBoundsEmpty(const RefineBounds &b) {
+    if (b.is_flt) {
+        if (!b.haslo || !b.hashi) return false;
+        if (b.flo > b.fhi) return true;
+        return b.flo == b.fhi && (b.lo_open || b.hi_open);
+    }
+    if (b.haslo && b.hashi) {
+        if (b.ilo > b.ihi) return true;
+        return b.ilo == b.ihi && (b.lo_open || b.hi_open);
+    }
+    return false;
+}
+
+inline bool GoosyBoundsSame(const RefineBounds &a, const RefineBounds &b) {
+    if (a.is_flt != b.is_flt || a.is_bool != b.is_bool || a.complete != b.complete)
+        return false;
+    if (a.haslo != b.haslo || a.hashi != b.hashi ||
+        a.lo_open != b.lo_open || a.hi_open != b.hi_open)
+        return false;
+    if (a.haslo && (a.is_flt ? a.flo != b.flo : a.ilo != b.ilo)) return false;
+    if (a.hashi && (a.is_flt ? a.fhi != b.fhi : a.ihi != b.ihi)) return false;
+    return true;
+}
+
+inline void GoosyLowerInt(RefineBounds &b, int64_t v, bool open) {
+    if (!b.haslo || v > b.ilo || (v == b.ilo && open)) {
+        b.haslo = true;
+        b.ilo = v;
+        b.lo_open = open;
+    }
+}
+
+inline void GoosyUpperInt(RefineBounds &b, int64_t v, bool open) {
+    if (!b.hashi || v < b.ihi || (v == b.ihi && open)) {
+        b.hashi = true;
+        b.ihi = v;
+        b.hi_open = open;
+    }
+}
+
+inline void GoosyLowerFlt(RefineBounds &b, double v, bool open) {
+    if (!b.haslo || v > b.flo || (v == b.flo && open)) {
+        b.haslo = true;
+        b.flo = v;
+        b.lo_open = open;
+    }
+}
+
+inline void GoosyUpperFlt(RefineBounds &b, double v, bool open) {
+    if (!b.hashi || v < b.fhi || (v == b.fhi && open)) {
+        b.hashi = true;
+        b.fhi = v;
+        b.hi_open = open;
+    }
+}
+
+inline TType GoosySwapCmp(TType op) {
+    switch (op) {
+        case T_LT: return T_GT;
+        case T_LTEQ: return T_GTEQ;
+        case T_GT: return T_LT;
+        case T_GTEQ: return T_LTEQ;
+        default: return op;
+    }
+}
+
+inline void GoosyApplyCmp(RefineBounds &b, TType op, const RVal &c) {
+    if (op == T_NEQ) {
+        b.complete = false;
+        return;
+    }
+    if (b.is_flt) {
+        double v;
+        if (c.kind == RVal::RK_FLT) v = c.f;
+        else if (c.kind == RVal::RK_INT && !c.uns) v = (double)c.i;
+        else {
+            b.complete = false;
+            return;
+        }
+        switch (op) {
+            case T_EQ: GoosyLowerFlt(b, v, false); GoosyUpperFlt(b, v, false); return;
+            case T_GT: GoosyLowerFlt(b, v, true); return;
+            case T_GTEQ: GoosyLowerFlt(b, v, false); return;
+            case T_LT: GoosyUpperFlt(b, v, true); return;
+            case T_LTEQ: GoosyUpperFlt(b, v, false); return;
+            default: b.complete = false; return;
+        }
+    }
+    if (c.kind != RVal::RK_INT || c.uns) {
+        b.complete = false;
+        return;
+    }
+    switch (op) {
+        case T_EQ: GoosyLowerInt(b, c.i, false); GoosyUpperInt(b, c.i, false); return;
+        case T_GT: GoosyLowerInt(b, c.i, true); return;
+        case T_GTEQ: GoosyLowerInt(b, c.i, false); return;
+        case T_LT: GoosyUpperInt(b, c.i, true); return;
+        case T_LTEQ: GoosyUpperInt(b, c.i, false); return;
+        default: b.complete = false; return;
+    }
+}
+
+// Intersects b with the constraints of a predicate. Only a conjunction of
+// comparisons of `self` against a constant is understood; anything else marks
+// the analysis incomplete without changing b.
+inline void GoosyPredicateBounds(const Node *n, RefineBounds &b) {
+    if (!n) {
+        b.complete = false;
+        return;
+    }
+    if (auto bin = Is<Binary>(n)) {
+        if (bin->op == T_ANDAND) {
+            GoosyPredicateBounds(bin->left, b);
+            GoosyPredicateBounds(bin->right, b);
+            return;
+        }
+        switch (bin->op) {
+            case T_EQ: case T_NEQ: case T_LT: case T_LTEQ: case T_GT: case T_GTEQ: {
+                if (Is<SelfRef>(bin->left)) {
+                    RVal c;
+                    if (GoosyEvalValue(bin->right, nullptr, c)) {
+                        GoosyApplyCmp(b, bin->op, c);
+                        return;
+                    }
+                } else if (Is<SelfRef>(bin->right)) {
+                    RVal c;
+                    if (GoosyEvalValue(bin->left, nullptr, c)) {
+                        GoosyApplyCmp(b, GoosySwapCmp(bin->op), c);
+                        return;
+                    }
+                }
+                break;
+            }
+            default: break;
+        }
+    }
+    b.complete = false;
 }
 
 }  // namespace goose

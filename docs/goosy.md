@@ -6,6 +6,7 @@ Technical blog: [From Scala contextual abstraction to Blood services: what
 Goosy adopts and what it leaves out](blog-scala-blood-goosy.md) (Chinese).
 
 Roadmap and milestones: [Goosy roadmap and milestones](goosy-roadmap.md).
+Current refinement research and design: [M2 design note](goosy-m2-design.md).
 
 Practical comparison: [What Goosy can do that Goose cannot](goosy-beyond-goose.md)
 and its companion blogs [Goosy: What You Gain on Top of Goose's Zero-Runtime-Cost Model](blog-goosy-beyond-goose-en.md)
@@ -194,8 +195,10 @@ value 0 does not satisfy the refinement of type Month
 
 Constants are evaluated with the same small compile-time evaluator used for
 the predicate, so simple constant expressions such as `0 + 0` are rejected.
-Non-constant values (variables, call results, etc.) are accepted: Goosy
-currently checks refinements only on compile-time constants. There is no
+Immutable locals whose initializer the checker folds (`let x: u8 = 13;`) and
+expressions over them are also evaluated at later fit sites. Mutable
+variables, call results, and other non-constant values are accepted: Goosy
+checks refinements only where the value is compile-time decidable. There is no
 runtime `.check` method, no SMT solver, and no integration with `match`
 exhaustiveness. Those are possible future extensions, not current behavior.
 
@@ -219,6 +222,32 @@ Plain alias chains (`type Alias = Month;`) preserve the refinement too.
 
 A refinement alias's layout, size, and type identity are the base scalar's;
 the predicate is compile-time metadata only.
+
+### Predicate diagnostics
+
+Goosy performs a conservative range/truth-table analysis at alias resolution.
+Clearly unsatisfiable predicates are errors, for example:
+
+```goose
+type Impossible = Month where self >= 13;
+// error: refinement type Impossible has an unsatisfiable predicate for its base scalar type
+
+type Both = bool where self && !self;
+// error: refinement type Both has an unsatisfiable predicate (no boolean value satisfies it)
+```
+
+Predicates that add no restriction beyond their base are warnings:
+
+```text
+warning: refinement type Month2 predicate does not narrow base refinement type Month
+warning: refinement type NonNeg predicate accepts every value of its base scalar type
+```
+
+The analysis only understands conjunctions of comparisons of `self` with a
+constant (plus complete boolean truth tables); unsupported predicates such as
+`self % 2 == 0` or `||` are accepted without a warning rather than risking a
+false diagnostic. See [`goosy-m2-design.md`](goosy-m2-design.md) for the
+soundness boundary and deferred items.
 
 ## P2: capability provision
 
@@ -330,6 +359,10 @@ effect-set polymorphism open for a later iteration.
 
 - `test/typing/goosy_capabilities.goose` — P0/P2 positive fixture.
 - `test/typing/goosy_refinements.goose` — P1 positive fixture.
+- `test/typing/goosy_refinement_constants.goose` — M2 immutable-local and
+  constant-expression refinement fixture.
+- `test/typing/goosy_refinement_diagnostics.goose` — M2 warning diagnostics
+  fixture.
 - `test/typing/goosy_explicit_handles.goose` — P3 explicit handle fixture.
 - `test/errors_tc/goosy_*.goose` — typecheck-phase capability, provision, and
   refinement rejection tests with exact `// error:` markers.

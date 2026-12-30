@@ -65,6 +65,77 @@ inline void ResolveGoosyDecls(Ast &ast, vector<Diagnostic> &errors) {
         a->refinebase = base;
         a->type->refine = a;
     }
+    // Conservative diagnostics for clearly impossible or redundant predicates.
+    // Only conjunctions of comparisons of `self` with a constant are analyzed;
+    // unsupported predicates stay quiet instead of risking a false warning.
+    for (auto a : refined) {
+        if (!a->where) continue;
+        if (a->type->kind == TY_BOOL) {
+            auto evalChain = [&](SAlias *start, bool &t_ok, bool &f_ok, bool &known) {
+                t_ok = f_ok = true;
+                known = true;
+                for (auto cur = start; cur; cur = cur->refinebase) {
+                    if (!cur->where) continue;
+                    for (int v = 0; v < 2; v++) {
+                        RVal self;
+                        self.kind = RVal::RK_BOOL;
+                        self.b = v == 1;
+                        RVal out;
+                        if (!GoosyEvalRefinement(cur->where, self, out) ||
+                            out.kind != RVal::RK_BOOL) {
+                            known = false;
+                            return;
+                        }
+                        if (!out.b) (v == 1 ? t_ok : f_ok) = false;
+                    }
+                }
+            };
+            bool base_t, base_f, base_known, all_t, all_f, all_known;
+            evalChain(a->refinebase, base_t, base_f, base_known);
+            evalChain(a, all_t, all_f, all_known);
+            if (!base_known || !all_known) continue;
+            if (!all_t && !all_f) {
+                ReportAt(a->line, cat("refinement type ", a->qname,
+                                      " has an unsatisfiable predicate (no boolean value satisfies it)"));
+            } else if (base_t == all_t && base_f == all_f) {
+                if (a->refinebase)
+                    ast.Warn(LocOf(a->line), cat("refinement type ", a->qname,
+                                                 " predicate does not narrow base refinement type ",
+                                                 a->refinebase->qname));
+                else if (all_t && all_f)
+                    ast.Warn(LocOf(a->line), cat("refinement type ", a->qname,
+                                                 " predicate accepts every value of bool"));
+            }
+            continue;
+        }
+        auto full_base = GoosyBaseBounds(a->type);
+        if (!full_base.complete) continue;
+        vector<SAlias *> chain;
+        for (auto cur = a; cur; cur = cur->refinebase) chain.push_back(cur);
+        RefineBounds base_bounds = full_base;
+        for (size_t i = chain.size(); i-- > 0;) {
+            auto cur = chain[i];
+            if (cur == a) break;
+            GoosyPredicateBounds(cur->where, base_bounds);
+        }
+        RefineBounds bounds = base_bounds;
+        GoosyPredicateBounds(a->where, bounds);
+        if (GoosyBoundsEmpty(bounds)) {
+            ReportAt(a->line, cat("refinement type ", a->qname,
+                                  " has an unsatisfiable predicate for its base scalar type"));
+            continue;
+        }
+        if (base_bounds.complete && bounds.complete &&
+            GoosyBoundsSame(base_bounds, bounds)) {
+            if (a->refinebase)
+                ast.Warn(LocOf(a->line), cat("refinement type ", a->qname,
+                                             " predicate does not narrow base refinement type ",
+                                             a->refinebase->qname));
+            else if (GoosyBoundsSame(full_base, bounds))
+                ast.Warn(LocOf(a->line), cat("refinement type ", a->qname,
+                                             " predicate accepts every value of its base scalar type"));
+        }
+    }
     // Capability names in uses/provide resolve like any declaration name.
     for (auto sf : ast.functions) {
         vector<CapUse> kept;
