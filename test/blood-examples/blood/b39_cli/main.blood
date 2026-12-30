@@ -1,0 +1,58 @@
+// Derived from the Blood 0.0.27 skill example cli/main.blood.
+// MIT-licensed example code from the Blood toolchain; adapted into a deterministic probe.
+
+namespace blood39
+
+@derive(cli.Command)
+pub struct Greet {
+    @cli.Command(short: "n", help: "How many times to greet", default: "1")
+    count: u64,
+    @cli.Command(positional: true, help: "Who to greet")
+    names: Vec<str>,
+}
+
+pub fn greet(g: Greet) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    for name in g.names {
+        for _ in 0..g.count {
+            std.sys.Stdio.write_out("hello, $name\n")?
+        }
+    }
+}
+
+priv fn run_cli(args: Vec<str>) -> u8 needs { std.sys.Stdio } {
+    try {
+        let g = cli.parse<Greet>(args)?
+        greet(g)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 1,
+        u => cli.report(u),
+    }
+}
+
+priv fn run_captured(args: Vec<str>) -> (u8, str) {
+    provide { std.sys.Stdio.Capture } {
+        let code = run_cli(args)
+        let text = std.sys.Stdio.Capture.stdout_text() ?? ""
+        (code, text)
+    }
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let parsed = try {
+        cli.parse<Greet>(["-n", "2", "ana", "bob"])?
+    } catch {
+        u => Greet { count: 0, names: [] },
+    }
+    let firstName = if parsed.names.len() > 0 { parsed.names[0] } else { "" }
+    std.sys.Stdio.write_out("parsed count=${parsed.count} names=${parsed.names.len()}\nfirst=$firstName\n")?
+
+    let first = run_captured(["-n", "2", "ana", "bob"])
+    std.sys.Stdio.write_out("cli exit=${first.0}\n${first.1}")?
+
+    let second = run_captured(["cy"])
+    std.sys.Stdio.write_out("default exit=${second.0}\n${second.1}")?
+
+    let third = run_captured(["-n"])
+    std.sys.Stdio.write_out("bad exit=${third.0}\n")?
+}

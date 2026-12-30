@@ -1,0 +1,9 @@
+top3 ok=true
+cy 10
+ann 9
+bob 3
+bad ok=false
+main exit=0
+bob 9
+ann 5
+missing exit=1

@@ -1,0 +1,5 @@
+Package {
+    name: "blood44"
+    version: "0.1.0"
+    entry: "blood44.main"
+}

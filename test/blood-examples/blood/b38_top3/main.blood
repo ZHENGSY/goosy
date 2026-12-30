@@ -1,0 +1,97 @@
+// Derived from the Blood 0.0.27 skill example top3.blood.
+// MIT-licensed example code from the Blood toolchain; adapted into a deterministic probe.
+
+namespace blood38
+
+pub struct Entry { name: str, total: i64 }
+
+pub fn totals(text: str) -> Map<str, i64> fails { std.Malformed, std.Overflow, std.NotFound } {
+    let m = Map.new()
+    for line in text.lines() {
+        let l = line.trim()
+        if !l.is_empty() {
+            let kv = l.split_once(",")?
+            let score = std.num.parse_i64(kv.after.trim())?
+            let name = kv.before.trim()
+            let old = m.lookup(name) ?? 0
+            m.insert(name, old + score)
+        }
+    }
+    m
+}
+
+pub fn ranked(m: Map<str, i64>) -> Vec<Entry> {
+    let v: Vec<Entry> = []
+    m.for_each { name, total => v.push(Entry { name: name.clone(), total }) }
+    v.sort_by { a, b =>
+        match b.total.cmp(a.total) {
+            .Equal => a.name.cmp(b.name),
+            o => o,
+        }
+    }
+    v
+}
+
+pub fn report(v: Vec<Entry>, n: u64) -> str {
+    let out = ""
+    for i in 0..std.num.min(v.len(), n) {
+        out.push("${v[i].name} ${v[i].total}\n")
+    }
+    out
+}
+
+pub fn top3(text: str) -> str fails { std.Malformed, std.Overflow, std.NotFound } {
+    report(ranked(totals(text)?), 3)
+}
+
+pub fn program_main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let path = std.sys.Env.var("SCORES") ?? "scores.csv"
+    try {
+        let text = std.sys.Fs.read_text(path)?
+        std.sys.Stdio.write_out(top3(text)?)?
+        0
+    } catch {
+        std.sys.IoError { path: p, .. } => {
+            std.sys.Stdio.eprintln("I/O error: $p")
+            1
+        },
+        std.Malformed { .. } => 2,
+        std.Overflow {} => 2,
+        std.NotFound {} => 2,
+    }
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let good = try { top3("ann,5\nbob,3\nann,4\ncy,10\ndee,1\n")? } catch {
+        std.Malformed { .. } => "",
+        std.Overflow {} => "",
+        std.NotFound {} => "",
+    }
+    std.sys.Stdio.write_out("top3 ok=${good.len() > 0}\n$good")?
+
+    let bad_ok = try {
+        let _ = top3("ann,x\n")?
+        true
+    } catch {
+        std.Malformed { .. } => false,
+        std.Overflow {} => false,
+        std.NotFound {} => false,
+    }
+    std.sys.Stdio.write_out("bad ok=$bad_ok\n")?
+
+    let found = provide { std.sys.Env.Test, std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Env.Test.set("SCORES", "/scores.csv")
+        std.sys.write_text("/scores.csv", "ann,5\nbob,9\n")?
+        let code = program_main()
+        let summary = "main exit=$code\n${std.sys.Stdio.Capture.stdout_text() ?? ""}"
+        (code, summary)
+    }
+    std.sys.Stdio.write_out("${found.1}")?
+
+    let missing = provide { std.sys.Env.Test, std.sys.MemFs, std.sys.Stdio.Capture } {
+        let code = program_main()
+        let summary = "missing exit=$code\n"
+        (code, summary)
+    }
+    std.sys.Stdio.write_out("${missing.1}")?
+}

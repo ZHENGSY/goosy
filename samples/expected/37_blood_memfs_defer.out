@@ -1,0 +1,8 @@
+hello: hello, world
+read: hi!
+stdout: hi
+clock: 0 5
+env: false true test count=1
+fresh: count=0
+defer ok: 2 1
+defer fail: 3 2 1

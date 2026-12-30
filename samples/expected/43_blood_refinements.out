@@ -1,0 +1,3 @@
+check 50 -> some
+check 101 -> none
+constructed true ok

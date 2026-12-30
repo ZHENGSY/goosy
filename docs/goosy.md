@@ -44,13 +44,22 @@ omitting the runtime machinery:
   as deliberate limits; the P3 explicit-handle pattern is the interim
   substitute for effect polymorphism.
 
-The adapted Blood golden tests, their 18 Goosy fixtures, the exact Blood
-bootstrap-vs-Goosy result table, and the mapping notes live in
-[`../test/blood-parity/README.md`](../test/blood-parity/README.md). The runner
-checks all 18 fixtures:
+Two Blood comparison suites are kept distinct:
+
+- [`../test/blood-parity/`](../test/blood-parity/README.md) adapts 18
+  effect-system golden tests from `jkindrix/blood` 0.2.0 (the algebraic-effect
+  lineage) to Goosy. Its runner checks all 18 fixtures.
+- [`../test/blood-examples/`](../test/blood-examples/README.md) adapts the
+  Goosy-relevant examples shipped with the separately installed
+  `anomalyco/blood` 0.0.27 CLI (services, `provide` layers, tasks, CLI,
+  protocol/text filters, refinements, and nested layers) into samples 37-44
+  and eight deterministic Blood probe packages. Its runner executes the actual
+  installed Blood binary and compares its stdout byte-for-byte with the Goosy
+  samples, plus the refinement trap/rejection pair.
 
 ```bash
 test/blood-parity/run.sh
+test/blood-examples/run.sh
 ```
 
 ## P0: capabilities and `uses`
@@ -316,10 +325,19 @@ effect-set polymorphism open for a later iteration.
   (duplicate clauses or capabilities, unknown capability/namespace, invalid
   refinement base or predicate).
 - `test/blood-parity/goosy/*.goose` — 13 positive and 5 rejection adaptations
-  of Blood's effect-system golden tests, with comparison notes in
-  `test/blood-parity/README.md`.
+  of the older `jkindrix/blood` 0.2.0 effect-system golden tests, with
+  comparison notes in `test/blood-parity/README.md`.
+- `samples/37_blood_memfs_defer.goose` through
+  `samples/44_blood_nested_layers.goose` — adaptations of the Goosy-relevant
+  examples in the installed Blood 0.0.27 toolchain and its standalone
+  `easyracer` / `llm-gateway` layer patterns. Their matching Blood probes,
+  runner, full inspection table, and non-equivalence notes are in
+  `test/blood-examples/README.md`.
+- `test/blood-examples/goosy/percent_trap.goose` — compile-time rejection
+  counterpart to Blood 0.0.27's runtime `Percent(101)` trap.
 
-Expected outputs are in `test/expected/goosy_*.out`.
+Expected outputs are in `test/expected/goosy_*.out`; the sample runner's
+expected outputs are in `samples/expected/`.
 
 Direct checks:
 
@@ -332,6 +350,7 @@ cmake --build build
 ./build/goose run test/typing/goosy_explicit_handles.goose
 ./build/goose --check test/errors_tc/goosy_cap_missing_use.goose   # exits 1
 test/blood-parity/run.sh
+test/blood-examples/run.sh
 python3 test/run_tests.py --exe build/goose --nocgen -j 4
 ```
 

@@ -1,0 +1,13 @@
+number:
+1	a
+2	b
+3	c
+shout:
+HI
+YO
+byte keys:
+2 GET
+1 PUT
+groups:
+       3 GET
+       1 POST

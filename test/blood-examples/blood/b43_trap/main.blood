@@ -1,0 +1,12 @@
+// Derived from the Blood 0.0.27 documented refinement example (Percent).
+// This probe checks Blood's runtime trap on an invalid constructor.
+
+namespace blood43trap
+
+type Percent = u64 where self <= 100
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("before\n")?
+    let p = Percent(101)
+    std.sys.Stdio.write_out("after\n")?
+}

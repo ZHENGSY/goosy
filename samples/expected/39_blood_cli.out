@@ -1,0 +1,10 @@
+parsed count=2 names=2
+first=ana
+cli exit=0
+hello, ana
+hello, ana
+hello, bob
+hello, bob
+default exit=0
+hello, cy
+bad exit=2

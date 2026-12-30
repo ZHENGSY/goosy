@@ -1,0 +1,20 @@
+// Derived from the Blood 0.0.27 documented refinement example (Percent).
+// MIT-licensed example code from the Blood toolchain; adapted into a deterministic probe.
+
+namespace blood43
+
+type Percent = u64 where self <= 100
+
+fn check_label(n: u64) -> str {
+    match Percent.check(n) {
+        .Some(_) => "some"
+        .None => "none",
+    }
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("check 50 -> ${check_label(50)}\n")?
+    std.sys.Stdio.write_out("check 101 -> ${check_label(101)}\n")?
+    let p = Percent(75)
+    std.sys.Stdio.write_out("constructed ${p == 75} ok\n")?
+}

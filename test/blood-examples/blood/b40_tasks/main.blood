@@ -1,0 +1,85 @@
+// Derived from the Blood 0.0.27 skill examples concurrency.blood and par_bytes_tests.blood.
+// MIT-licensed example code from the Blood toolchain; adapted into a deterministic probe.
+
+namespace blood40
+
+@derive(Copy)
+priv struct ArmError { code: u64 }
+
+priv fn conc_add(x: u64, y: u64) -> u64 needs { std.tasks.Tasks } {
+    let (a, b) = all { x * 2, y + 3 }
+    a + b
+}
+
+priv fn first_success(fail_first: bool, first: u64, second: u64) -> u64 needs { std.tasks.Tasks } fails { ArmError } {
+    if fail_first { fail ArmError { code: 1 } }
+    first
+}
+
+priv fn all_arms_fail() -> u64 needs { std.tasks.Tasks } fails { ArmError } {
+    race_ok {
+        {
+            std.tasks.fiber_sleep(1_000_000u64)
+            fail ArmError { code: 7 }
+        },
+        { fail ArmError { code: 9 } },
+    }
+}
+
+pub fn widen(b: u8) -> u64 { b.to_u64() }
+
+pub fn popcount(b: u8) -> u64 {
+    let v = b.to_u64()
+    let c = 0
+    for bit in 0..8 {
+        if (v >> bit) % 2 == 1 { c += 1 }
+    }
+    c
+}
+
+pub fn total_set_bits(bytes: [u8]) -> u64 needs { std.tasks.Tasks } {
+    let counts = std.tasks.par_map(bytes, popcount)
+    let sum = 0
+    for c in counts { sum += c }
+    sum
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let deterministic = provide { std.tasks.Tasks.Deterministic } {
+        let sum = conc_add(10, 4)
+        let winner: u64 = race_ok {
+            { fail ArmError { code: 1 } },
+            41,
+        }
+        let code = try {
+            let _ = all_arms_fail()?
+            0
+        } catch {
+            ArmError { code } => code
+        }
+        let bytes: Vec<u8> = b"AB\xff"
+        let bits = total_set_bits(bytes)
+        let order = std.tasks.par_map(bytes, widen)
+        (sum, winner, code, bits, order)
+    }
+    std.sys.Stdio.write_out("deterministic: deterministic ${deterministic.0} ${deterministic.1} ${deterministic.2} bits=${deterministic.3} order=${deterministic.4[0]} ${deterministic.4[1]} ${deterministic.4[2]}\n")?
+
+    let pool = provide { std.tasks.PoolTasks } {
+        let sum = conc_add(10, 4)
+        let winner: u64 = race_ok {
+            { fail ArmError { code: 1 } },
+            41,
+        }
+        let code = try {
+            let _ = all_arms_fail()?
+            0
+        } catch {
+            ArmError { code } => code
+        }
+        let bytes: Vec<u8> = b"AB\xff"
+        let bits = total_set_bits(bytes)
+        let order = std.tasks.par_map(bytes, widen)
+        (sum, winner, code, bits, order)
+    }
+    std.sys.Stdio.write_out("pool: pool ${pool.0} ${pool.1} ${pool.2} bits=${pool.3} order=${pool.4[0]} ${pool.4[1]} ${pool.4[2]}\n")?
+}

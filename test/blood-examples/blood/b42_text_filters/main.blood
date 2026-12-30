@@ -1,0 +1,183 @@
+// Derived from the Blood 0.0.27 skill examples filter.blood, byte_keys.blood, and bytes.blood.
+// MIT-licensed example code from the Blood toolchain; adapted into a deterministic probe.
+
+namespace blood42
+
+pub const NONE: u64 = 18446744073709551615
+
+pub fn number(src: [u8], mut out: std.bytes.Bytes) {
+    let n = src.len()
+    loop (at: u64 = 0, k: u64 = 1) {
+        if at >= n {
+            break
+        } else {
+            let nl = std.bytes.find_byte(src, at, n, '\n')
+            if nl > at {
+                out.push_u64(k)
+                out.push_byte('\t')
+                out.push_bytes(src[at..nl])
+                out.push_byte('\n')
+                continue(nl + 1, k + 1)
+            } else {
+                continue(nl + 1, k)
+            }
+        }
+    }
+}
+
+pub fn shout_line(line: [u8], mut out: std.bytes.Bytes) {
+    for i in 0..line.len() {
+        let c = line[i]
+        out.push_byte(if c >= 'a' && c <= 'z' { c - 32 } else { c })
+    }
+    out.push_byte('\n')
+}
+
+pub fn byte_key_counts(data: [u8], mut out: std.bytes.Bytes) {
+    let words: Map<Vec<u8>, u64> = Map.new()
+    loop (at: u64 = 0) {
+        if at >= data.len() { break }
+        let nl = std.bytes.find_byte(data, at, data.len(), '\n')
+        let word = data[at..std.bytes.find_byte(data, at, nl, ' ')]
+        if words.index_of_slice_opt(word) is .Some(idx) {
+            words.with_value_mut(idx) { mut c => c += 1 }
+        } else {
+            words.insert(word.to_vec(), 1)
+        }
+        continue(nl + 1)
+    }
+    let keys = words.keys()
+    keys.sort_by { a, b => a.cmp(b) }
+    for k in keys {
+        let c = try { words.get(k)? } catch { std.NotFound {} => 0 }
+        let s = ""
+        s.push_u64(c)
+        out.push_str(s)
+        out.push_byte(' ')
+        out.push_bytes(k)
+        out.push_byte('\n')
+    }
+}
+
+pub struct Groups {
+    index: Map<u64, u64>,
+    starts: Vec<u64>,
+    ends: Vec<u64>,
+    counts: Vec<u64>,
+}
+
+pub fn fnv(d: [u8], a: u64, b: u64) -> u64 {
+    loop (i: u64 = a, h: u64 = 14695981039346656037) {
+        if i >= b {
+            break h
+        } else {
+            continue(i + 1, (h ^ d[i].to_u64()).wrapping_mul(1099511628211))
+        }
+    }
+}
+
+pub fn same_bytes(d: [u8], a1: u64, b1: u64, a2: u64, b2: u64) -> bool {
+    if b1 - a1 != b2 - a2 {
+        false
+    } else {
+        loop (i: u64 = 0) {
+            if a1 + i >= b1 { break true } else if d[a1 + i] != d[a2 + i] { break false } else { continue(i + 1) }
+        }
+    }
+}
+
+pub fn group_of(d: [u8], a: u64, b: u64, mut g: Groups) -> u64 {
+    loop (k: u64 = fnv(d, a, b)) {
+        let found = try { g.index.get(k)? } catch { std.NotFound {} => NONE }
+        if found == NONE {
+            let id = g.counts.len()
+            g.index.insert(k, id)
+            g.starts.push(a)
+            g.ends.push(b)
+            g.counts.push(0)
+            break id
+        } else if same_bytes(d, a, b, g.starts[found], g.ends[found]) {
+            break found
+        } else {
+            continue(k.wrapping_add(1))
+        }
+    }
+}
+
+pub fn tally(d: [u8]) -> Groups {
+    let g = Groups {
+        index: Map.new(),
+        starts: [],
+        ends: [],
+        counts: [],
+    }
+    let n = d.len()
+    loop (ls: u64 = 0) {
+        if ls >= n {
+            break
+        } else {
+            let nl = std.bytes.find_byte(d, ls, n, '\n')
+            if nl > ls {
+                let fe = std.bytes.find_byte(d, ls, nl, ' ')
+                let id = group_of(d, ls, fe, mut g)
+                let c0 = g.counts[id]
+                g.counts.items.set(id, c0 + 1)
+            }
+            continue(nl + 1)
+        }
+    }
+    g
+}
+
+pub fn ranked(g: Groups) -> Vec<u64> {
+    let pairs = Vec.with_capacity(g.counts.len())
+    for i in 0..g.counts.len() {
+        pairs.push((g.counts[i], i))
+    }
+    pairs.sort_by { a, b => b.0.cmp(a.0) }
+    let ids = Vec.with_capacity(pairs.len())
+    for p in pairs {
+        ids.push(p.1)
+    }
+    ids
+}
+
+pub fn group_report(d: [u8], mut out: std.bytes.Bytes) {
+    let g = tally(d)
+    for id in ranked(g) {
+        let num = ""
+        num.push_u64(g.counts[id])
+        let cell = ""
+        cell.push_pad_start(num, 8, std.text.Char(32))
+        out.push_str(cell)
+        out.push_byte(' ')
+        out.push_bytes(d[g.starts[id]..g.ends[id]])
+        out.push_byte('\n')
+    }
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let out1 = std.bytes.Bytes.with_capacity(64)
+    let in1 = std.bytes.Bytes.with_capacity(64)
+    in1.push_str("a\n\nb\nc")
+    number(in1, mut out1)
+    std.sys.Stdio.write_out("number:\n${out1.to_str()?}")?
+
+    let out2 = std.bytes.Bytes.with_capacity(64)
+    let in2 = std.bytes.Bytes.with_capacity(64)
+    in2.push_str("hi\r\nyo")
+    std.bytes.each_line(in2, mut out2) { ln, mut out => shout_line(ln, mut out) }
+    std.sys.Stdio.write_out("shout:\n${out2.to_str()?}")?
+
+    let out3 = std.bytes.Bytes.with_capacity(64)
+    let in3 = std.bytes.Bytes.with_capacity(64)
+    in3.push_str("GET /a\nPUT /b\nGET /d\n")
+    byte_key_counts(in3, mut out3)
+    std.sys.Stdio.write_out("byte keys:\n${out3.to_str()?}")?
+
+    let out4 = std.bytes.Bytes.with_capacity(64)
+    let in4 = std.bytes.Bytes.with_capacity(64)
+    in4.push_str("GET /a\nPOST /b\nGET /c\n\nGET /d\n")
+    group_report(in4, mut out4)
+    std.sys.Stdio.write_out("groups:\n${out4.to_str()?}")?
+}

@@ -1,0 +1,38 @@
+// A compact probe of the Host/Http nested layer pattern in Blood 0.0.27 examples
+// easyracer and llm-gateway. MIT-licensed example code from the Blood toolchain.
+
+namespace blood44
+
+pub service Host default Host.Live {
+    fn origin() -> str
+}
+
+pub layer Host.Live: Host {
+    fn origin() -> str { "live://" }
+}
+
+pub layer Host.Test: Host {
+    fn origin() -> str { "http://localhost:8080" }
+}
+
+pub service Http default Http.Live {
+    fn get(base: str, path: str) -> u64
+}
+
+pub layer Http.Live: Http {
+    fn get(base: str, path: str) -> u64 { 200 + base.len() + path.len() }
+}
+
+pub layer Http.Mock: Http {
+    fn get(base: str, path: str) -> u64 { 100 + base.len() + path.len() }
+}
+
+priv fn route(path: str) -> u64 needs { Http, Host } {
+    Http.get(Host.origin(), path)
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let live = provide { Host.Live, Http.Live } { route("/1") }
+    let mock = provide { Host.Test, Http.Mock } { route("/1") + route("/healthz") }
+    std.sys.Stdio.write_out("live: $live\nnested mock: $mock\n")?
+}

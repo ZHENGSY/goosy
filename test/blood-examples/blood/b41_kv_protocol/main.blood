@@ -1,0 +1,101 @@
+// Derived from the Blood 0.0.27 skill examples kqueue_server.blood and io.blood.
+// MIT-licensed example code from the Blood toolchain; adapted into a deterministic probe.
+
+namespace blood41
+
+pub struct Conn {
+    inbox: std.bytes.Bytes,
+    outbox: std.bytes.Bytes,
+}
+
+pub fn Conn.new() -> Conn {
+    Conn { inbox: std.bytes.Bytes.with_capacity(64), outbox: std.bytes.Bytes.with_capacity(64) }
+}
+
+pub fn reply(mut data: Map<str, str>, line: str) -> str {
+    let cmd = try {
+        line.split_once(" ")?
+    } catch {
+        std.NotFound {} => std.text.Pair { before: line.clone(), after: "" },
+    }
+    if cmd.before == "SET" {
+        try {
+            let kv = cmd.after.split_once(" ")?
+            data.insert_str_view(kv.before, kv.after.clone())
+            "OK"
+        } catch {
+            std.NotFound {} => "ERR",
+        }
+    } else if cmd.before == "GET" {
+        try { data.get_str(cmd.after)? } catch { std.NotFound {} => "NIL" }
+    } else if cmd.before == "DEL" {
+        if data.remove(cmd.after.clone()) is .Some(_) { "1" } else { "0" }
+    } else {
+        "ERR"
+    }
+}
+
+pub fn take(mut data: Map<str, str>, mut c: Conn) {
+    let n = c.inbox.len()
+    let rest = loop (at: u64 = 0) {
+        let nl = std.bytes.find_byte(c.inbox, at, n, '\n')
+        if nl == n {
+            break at
+        }
+        let span = std.bytes.Span { off: at.to_u32(), len: (nl - at).to_u32() }
+        let line = try {
+            std.bytes.to_str(c.inbox.view_span(span))?.trim_end()
+        } catch {
+            std.Malformed { at: _ } => "",
+        }
+        let answer = reply(mut data, line)
+        for i in 0..answer.len() {
+            c.outbox.push_byte(answer.byte(i))
+        }
+        c.outbox.push_byte('\n')
+        continue(nl + 1)
+    }
+    c.inbox.consume(rest)
+}
+
+pub fn count_words(text: str) -> Map<str, u64> {
+    let m = Map.new()
+    for w in text.split(" ") {
+        if !w.is_empty() {
+            let n = m.lookup(w) ?? 0
+            m.insert_str_view(w, n + 1)
+        }
+    }
+    m
+}
+
+pub fn http_response(body: str) -> str {
+    "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: ${body.len()}\r\nConnection: close\r\n\r\n$body"
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let data = Map.new()
+    let r1 = reply(mut data, "SET a 1")
+    let r2 = reply(mut data, "GET a")
+    let r3 = reply(mut data, "DEL a")
+    let r4 = reply(mut data, "DEL a")
+    let r5 = reply(mut data, "GET a")
+    let r6 = reply(mut data, "PING")
+    std.sys.Stdio.write_out("reply: $r1 $r2 $r3 $r4 $r5 $r6\n")?
+
+    let data2 = Map.new()
+    let c = Conn.new()
+    c.inbox.push_str("SET k v\nG")
+    take(mut data2, mut c)
+    let v = try { data2.get_str("k")? } catch { std.NotFound {} => "" }
+    let out = c.outbox.to_str()?
+    std.sys.Stdio.write_out("take: $v outbox=${c.outbox.len()} inbox=${c.inbox.len()} text=${out.trim_end()}\n")?
+
+    let m = count_words("a b a")
+    let a = m.lookup("a") ?? 0
+    let b = m.lookup("b") ?? 0
+    std.sys.Stdio.write_out("words: a=$a b=$b\n")?
+
+    let response = http_response("hello from blood\n")
+    std.sys.Stdio.write_out("http: status=${response.starts_with("HTTP/1.1 200 OK")} length=${response.len()}\n")?
+}
