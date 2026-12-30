@@ -14,6 +14,12 @@ test suite.
 - Example sources inspected:
   `~/.blood/toolchains/v0.0.27/share/skill/examples/` and
   `~/.blood/toolchains/v0.0.27/share/guide/{effects,language,testing}.md`
+- The full `anomalyco/blood` repository was also cloned for a cross-check at
+  `dev` commit `d2dadbd`; its `skills/blood/examples/` matches the installed
+  0.0.27 skill examples byte-for-byte, and its `examples/` folder contains
+  exactly the four standalone examples listed below. The everyday benchmark
+  apps under `bench/everyday/` sit outside the examples folder and are
+  application benchmarks, not Blood language/feature examples.
 - License: Blood and its example files are MIT-licensed (`Copyright (c) 2026
   Anomaly`). The full notice is preserved in
   [`LICENSE-BLOOD-MIT.txt`](LICENSE-BLOOD-MIT.txt). The adapted probes under
