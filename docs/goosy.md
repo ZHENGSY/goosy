@@ -5,6 +5,13 @@
 Technical blog: [From Scala contextual abstraction to Blood services: what
 Goosy adopts and what it leaves out](blog-scala-blood-goosy.md) (Chinese).
 
+Roadmap and milestones: [Goosy roadmap and milestones](goosy-roadmap.md).
+
+Practical comparison: [What Goosy can do that Goose cannot](goosy-beyond-goose.md)
+and its companion blogs [Goosy: What You Gain on Top of Goose's Zero-Runtime-Cost Model](blog-goosy-beyond-goose-en.md)
+(English) and [Goosy：在 Goose 的零运行时成本上，多得到的是什么](blog-goosy-beyond-goose.md)
+(Chinese).
+
 Goosy is a fork of [Goose](https://github.com/aardappel/goose) that adds
 compile-time contracts for **capabilities** and **scalar refinements**. The
 extensions are deliberately front-end only: they do not add a heap, change
