@@ -399,7 +399,7 @@ between Goosy and Goose 2026.6 sharper:
   weaken a `Port` contract; calls through default/provided implementations keep
   the compile-time refinement check. Goose's `requires`/`ensures` cannot attach
   a reusable named scalar contract to every interface implementation this way.
-- **Local lexical `provide` and effect sets.** `provide { Clock = Mock } { ... }`
+- **Local lexical `provide` and capability bundles.** `provide { Clock = Mock } { ... }`
   scopes a static redirection to a block and lets nested functions inherit it;
   `cap Io = { Clock, Fs };` names reusable capability bundles, and
   `provide { Io = MockIo }` binds a whole bundle to one namespace after

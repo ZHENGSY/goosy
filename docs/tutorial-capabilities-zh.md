@@ -157,7 +157,19 @@ fn main() uses { Clock } {
 ./build/goosy check --claims-json test/typing/goosy_local_provide.goose
 ```
 
-有 capability 元数据的函数在文本报告中会出现 `uses`、`provide`、`cap call`、`cap op`；JSON 报告对应 `uses`、`provides`、`capabilityCalls`、`capabilityRedirects`。原有运行时 `effects`、abort 和 claim 信息仍在同一报告中。
+有 capability 元数据的函数在文本报告中会出现 `uses`、`uses decl`（bundle 展开前的源码写法）、`provide`、`cap call`、`cap op`；JSON 报告对应 `uses`、`usesDeclared`、`provides`、`capabilityCalls`、`capabilityRedirects`。原有运行时 `effects`、abort 和 claim 信息仍在同一报告中。
+
+外部工具 `tools/capaudit.py` 可以对这一能力表面做快照和版本差异：
+
+```bash
+./build/goosy check --claims-json file.goose > after.json
+python3 tools/capaudit.py snapshot after.json --out surface.json
+python3 tools/capaudit.py diff before.json after.json
+```
+
+如需在 mock 实现中做可选的运行时追踪，普通包 `packages/capkit` 提供
+`capkit::record`、`reset_audit`、`count`、`report` 和确定性测试时钟；
+参见 `samples/47_goosy_capkit_trace.goose`。
 
 ## 8. 仍然显式与暂缓的部分
 

@@ -66,7 +66,7 @@ not change.
   `call to bad: uses references effect parameter T, which is not bound to a
   function value in this instantiation`.
 
-## 2. Static composition and named effect sets
+## 2. Static composition and named capability bundles
 
 `provide` nests lexically and can bind multiple capabilities
 (`provide { Clock = MockClock, Fs = MockFs }`); an implementation's own
@@ -74,7 +74,7 @@ operations may themselves declare `uses`, and the provider then must declare
 or provide those as well. This gives compile-time composition without layer
 objects, dependency graphs, or cleanup lifecycle.
 
-Named effect sets compose capability sets statically:
+Named capability bundles compose capability sets statically:
 
 ```goose
 cap Clock;
@@ -86,8 +86,8 @@ fn save() uses { Io } { ... }       // expands to Clock and Fs
 fn test() provide { Full = MockFull } { ... }
 ```
 
-- `uses` recursively expands bundles and rejects duplicate members, unknown
-  capabilities, and cycles.
+- `uses` recursively expands bundles, flattens nested bundles, normalizes
+  duplicate members away, and rejects unknown capabilities and cycles.
 - `provide` expands a bundle into one binding per member using the same
   implementation namespace (`Full = MockFull` checks every member's
   conformance). An empty bundle is accepted in `uses` but cannot be provided.
@@ -118,7 +118,7 @@ New fixtures:
 - `test/typing/goosy_effect_polymorphism.goose` — pure/effectful
   instantiations, union with static `uses`, and nested forwarding through two
   generic helpers.
-- `test/typing/goosy_effect_sets.goose` — named effect-set bundles, nested
+- `test/typing/goosy_effect_sets.goose` — named capability bundles, nested
   expansion, and bundle provision.
 - `test/errors_tc/goosy_effect_poly_missing_use.goose` — effectful
   instantiation rejected in a pure caller.

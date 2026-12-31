@@ -161,7 +161,7 @@ Delivered first slice:
    fixtures.
 2. **Static capability composition — implemented.** Lexical and local
    `provide` with multiple bindings compose capabilities at compile time, and
-   named effect sets (`cap Io = { Clock, Fs };`) expand recursively in `uses`
+   named capability bundles (`cap Io = { Clock, Fs };`) expand recursively in `uses`
    or in one `provide` binding while checking every member's operation
    conformance. No layer objects, state, or cleanup lifecycle exist. Covered
    by `test/typing/goosy_effect_sets.goose` and effect-set rejection fixtures.
@@ -196,7 +196,7 @@ Delivered scope:
    declared interface (including uncalled operations); default implementations
    in the capability namespace must also match a declared operation. Bare
    `cap Clock;` keeps the namespace convention.
-3. **Bundle composition** — interfaces and named effect sets compose; a
+3. **Bundle composition** — interfaces and named capability bundles compose; a
    bundle `provide` runs interface conformance per member capability.
 4. **Zero runtime representation** — no vtable, dictionary, dispatch table, or
    operation lookup is generated.
@@ -220,7 +220,7 @@ Delivered scope:
    generic function parameter is a capability upper bound. At instantiation,
    the bound value's effective capabilities must be a subset of the bound;
    `uses { F }` still carries them polymorphically. Bound capabilities resolve
-   in the declaring namespace and support effect-set bundles.
+   in the declaring namespace and support capability bundles.
 2. **Capability contract refinement** — refined scalar types in capability
    interface operation parameters and returns are part of the contract.
    Default implementations and `provide` targets must match the refinement
@@ -251,16 +251,29 @@ feature.
 
 ### First: validate the existing core
 
-The next deliverable is validation, already started with M5 fixtures:
+Validation completed with the M5 fixtures and combination tests:
 
-1. Confirm `cap` / `uses` / `provide` plus function-type `uses` (contextual
-   bounds and refined interface contracts) cover higher-order callbacks,
+1. `cap` / `uses` / `provide` plus function-type `uses` (contextual bounds
+   and refined interface contracts) cover higher-order callbacks,
    trailing-block function values, generic forwarding, and local capability
    replacement.
 2. M5 validation found and fixed one real gap: block function values now
    participate in `uses { F }` expansion and contextual-bound checking, and
    blocks inside local `provide` scopes redirect correctly.
-3. If further composition cases fail, fix only the minimal missing semantics
+3. Combination tests now explicitly cover:
+   - generic forwarding through multiple generic helpers;
+   - block function values under `uses { F }`, contextual bounds and local
+     `provide`;
+   - lexical provision boundary (direct/nested redirected, external helper
+     unchanged, outer restored);
+   - capability-bundle flattening/normalization and cycles;
+   - refinement trust boundary for non-constant runtime returns.
+4. Library/tool realizations that do not need language features:
+   - `packages/capkit/` — ordinary Goose package for runtime capability trace
+     and deterministic mocks (`samples/47_goosy_capkit_trace.goose`);
+   - `tools/capaudit.py` — claims-JSON capability surface snapshot/diff
+     (Capability Audit Baseline prototype).
+5. If further composition cases fail, fix only the minimal missing semantics
    demonstrated by the failing case; do not pre-emptively add a subsystem.
 
 ### Feature admission rule

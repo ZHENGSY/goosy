@@ -45,7 +45,7 @@ fn pure() -> u64 { return apply(MockClock::now); }
 - `fn(...)` parameter/result signatures remain shape documentation in Goose;
   this slice adds enforcement of the `uses` portion of the bound.
 - Bound capability names resolve in the declaring function's namespace,
-  support effect-set bundles (`cap Io = { Clock, Fs }`), and reject unknown or
+  support capability bundles (`cap Io = { Clock, Fs }`), and reject unknown or
   duplicate capabilities with the same diagnostics as `uses`.
 - Type equality includes the bound's resolved capability list, and dump /
   roundtrip / format preserve `uses { ... }` inside the bound.

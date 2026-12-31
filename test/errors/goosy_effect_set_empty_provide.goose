@@ -1,4 +1,4 @@
-// error: effect set Empty has no capabilities to provide
+// error: capability bundle Empty has no capabilities to provide
 cap Empty = {};
 
 fn Mock::now() -> u64 { return 1; }

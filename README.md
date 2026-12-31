@@ -44,7 +44,7 @@ Goosy's direction and acceptance gates are recorded in
   constant evaluation, refinement diagnostics, integration with Goose proof
   facts deferred.
 - **M3 — Full effect polymorphism (Under development):** effect parameters
-  from generic function values (`uses { F }`) and named effect sets
+  from generic function values (`uses { F }`) and named capability bundles
   (`cap Io = { Clock, Fs };`) with bundle provisioning are implemented; row
   variables, explicit union/subset constraints, and effect-polymorphic
   function types remain deferred.
@@ -249,7 +249,7 @@ What Goosy deliberately does not implement:
   variables in the mock implementation. These adaptations preserve the test's
   observable result but are not runtime region semantics.
 - **No row variables or qualified effect paths.** Goosy's `uses` sets are
-  explicit; generic function-value parameters can carry effect sets through
+  explicit; generic function-value parameters can carry capability bundles through
   `uses { F }`, while free row variables, explicit union/subset constraints,
   and effect-polymorphic function types remain deferred.
 - **No effect-aware multiple dispatch or coroutine effects.** Blood tests that

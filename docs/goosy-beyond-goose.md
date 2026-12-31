@@ -15,7 +15,7 @@ questions for each Goosy extension:
 
 The comparison covers Goosy's extensions: capability contracts
 (`cap`, `uses`), capability interfaces and contract refinement, static
-provision (`provide`, local blocks, effect sets), explicit and
+provision (`provide`, local blocks, capability bundles), explicit and
 effect-polymorphic handles, contextual function bounds, claims-integrated
 audit, and scalar refinement aliases (`where`). Goose's own contracts, proofs,
 linear handles, and memory model are unchanged and are still the right tool
@@ -92,7 +92,7 @@ What this enables that Goose cannot express directly:
   instantiated, including through overload/tag-dispatch arms.
 
 The declaration is an explicit over-approximation: Goosy does not infer a
-minimal effect set, and the clause has no runtime representation.
+minimal capability bundle, and the clause has no runtime representation.
 
 ## 2. Static provision: lexical wiring without a runtime container
 
@@ -304,7 +304,7 @@ system, and all remain compile-time-only and erased before code generation:
 | Local lexical provision | `provide { Cap = Impl } { ... }` | Goose has no capability/namespace redirection; mocks require threaded function values or runtime switches. |
 | Operation conformance | Interface/namespace operation checks even when uncalled | Goose `requires`/`ensures` describe value properties, not provider namespace operation completeness. |
 | Claims-integrated audit | `uses`/`provide`/capability calls in `--claims` and `--claims-json` | Goose claims report runtime `effects` (prints, threads, C calls) and abort facts, not declared authority or lexical provider resolution. |
-| Named effect sets | `cap Io = { Clock, Fs };` and bundle `provide` | No capability set algebra or bundled provider binding in Goose 2026.6. |
+| Named capability bundles | `cap Io = { Clock, Fs };` and bundle `provide` | No capability set algebra or bundled provider binding in Goose 2026.6. |
 | Effect-polymorphic handles | `fn apply<F>() uses { F }` expands per instantiation | Goose generic function values carry types, not capability requirements. |
 | Capability interfaces | `cap Clock { fn now() -> u64; }` | No static trait/interface operation contract attached to authority declarations in Goose; no runtime dictionary is added either. |
 | Contract refinement | refined types on interface operation parameters/returns | Refined named scalar contracts are not part of Goose provider conformance; implementations cannot silently weaken `Port` to `u32`. |

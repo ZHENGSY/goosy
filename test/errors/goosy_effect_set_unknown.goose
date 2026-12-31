@@ -1,4 +1,4 @@
-// error: unknown capability in effect set Bad: Clok; did you mean Clock?
+// error: unknown capability in capability bundle Bad: Clok; did you mean Clock?
 cap Clock;
 cap Bad = { Clok };
 

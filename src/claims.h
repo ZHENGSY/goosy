@@ -670,8 +670,18 @@ struct Claims {
             if (f->sf->promise) Append(s, "  ensures   ", Clause(f->sf, f->sf->promise), "\n");
             if (!f->sf->caps.empty()) {
                 vector<string> caps;
+                bool expanded = false;
                 for (auto &u : f->sf->caps) caps.push_back(string(u.name));
+                if (!f->sf->uses_written.empty()) {
+                    vector<string> written;
+                    for (auto &u : f->sf->uses_written) written.push_back(string(u));
+                    if (written.size() != caps.size() || written != caps) {
+                        Append(s, "  uses decl ", Join(written), "\n");
+                        expanded = true;
+                    }
+                }
                 Append(s, "  uses      ", Join(caps), "\n");
+                (void)expanded;
             }
             if (!f->sf->provides.empty())
                 Append(s, "  provide   ", Join(ProvideNames(f->sf)), "\n");
@@ -800,9 +810,14 @@ struct Claims {
             s += ", ";
             checks(*f);
             if (!f->sf->caps.empty()) {
-                s += ", \"uses\": ";
-                vector<string> caps;
+                vector<string> caps, written;
                 for (auto &u : f->sf->caps) caps.push_back(string(u.name));
+                for (auto &u : f->sf->uses_written) written.push_back(string(u));
+                if (!written.empty() && written != caps) {
+                    s += ", \"usesDeclared\": ";
+                    quoted(written);
+                }
+                s += ", \"uses\": ";
                 quoted(caps);
             }
             if (!f->sf->provides.empty()) {

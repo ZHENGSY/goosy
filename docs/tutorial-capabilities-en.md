@@ -1,7 +1,7 @@
 # Goosy capability tutorial (English)
 
 This tutorial covers Goosy's compile-time capability contracts, refinements,
-interfaces, effect sets, effect-polymorphic handles, and contextual function
+interfaces, capability bundles, effect-polymorphic handles, and contextual function
 bounds. All examples are compile-time-only: generated C contains no capability
 dictionary, dispatch table, handler frame, or runtime refinement check.
 
@@ -102,7 +102,7 @@ fn main() uses { Network } {
 - `MockNetwork::connect(p: u32)` is rejected because it weakens `Port`.
 - `Network::connect(0)` is rejected by the `Port` refinement check.
 
-## 5. Named effect sets and bundles
+## 5. Named capability bundles and bundles
 
 ```goose
 cap Clock;
@@ -125,7 +125,7 @@ fn main() uses { Io } {
 }
 ```
 
-Effect sets expand recursively in `uses`; bundle `provide` binds every member
+Capability bundles expand recursively in `uses`; bundle `provide` binds every member
 to the same implementation namespace (`Io = MockIo` means `Clock = MockIo,
 Fs = MockIo`).
 
@@ -170,10 +170,24 @@ rejected because it exceeds the bound `uses { Clock }`.
 ./build/goosy check --claims-json test/typing/goosy_local_provide.goose
 ```
 
-Functions with capability metadata include `uses`, `provide`, `cap call`, and
-`cap op` in text (or `uses`, `provides`, `capabilityCalls`,
+Functions with capability metadata include `uses`, `uses decl` (source
+spelling before bundle expansion), `provide`, `cap call`, and `cap op` in text
+(or `uses`, `usesDeclared`, `provides`, `capabilityCalls`,
 `capabilityRedirects` in JSON). Existing runtime `effects` and abort/claim
 information stay in the same report.
+
+External tooling in `tools/capaudit.py` can snapshot and diff this capability
+surface between versions:
+
+```bash
+./build/goosy check --claims-json file.goose > after.json
+python3 tools/capaudit.py snapshot after.json --out surface.json
+python3 tools/capaudit.py diff before.json after.json
+```
+
+For opt-in runtime tracing inside mock implementations, the ordinary package
+`packages/capkit` provides `capkit::record`, `reset_audit`, `count`, `report`
+and a deterministic test clock; see `samples/47_goosy_capkit_trace.goose`.
 
 ## 8. What stays explicit and deferred
 

@@ -1,4 +1,4 @@
-// Named effect sets (capability bundles) compose capabilities and can be
+// Named capability bundles (capability bundles) compose capabilities and can be
 // provided by one implementation namespace when that namespace exposes every
 // member's operations.
 cap Clock;

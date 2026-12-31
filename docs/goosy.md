@@ -161,6 +161,21 @@ fn MockNetwork::connect(p: Port) -> Port { return p; }
   general refinement implication or SMT solver.
 - Non-constant runtime values are still not checked by refinements.
 
+Refinement trust boundary:
+
+| Value source | Verified refinement? |
+|---|---|
+| Compile-time constant satisfying predicate | Yes |
+| Compile-time constant violating predicate | Rejected |
+| Runtime input with an explicit validation mechanism | Only per that mechanism |
+| Unchecked runtime input | No (ordinary type accepted, no runtime trap) |
+| Capability implementation return value | Contract assertion / trusted boundary |
+
+`test/typing/goosy_refine_trust_boundary.goose` demonstrates the boundary: a
+non-constant runtime return is accepted as a refined type without a runtime
+check. Interface contract matching keeps implementations consistent but does
+not add an SMT/runtime verifier.
+
 ### Capability interfaces
 
 A capability can declare its operation signatures explicitly:
@@ -190,30 +205,31 @@ cap Fs {
 - Like all Goosy contracts, interfaces are compile-time-only and emit no
   dictionary or dispatch table.
 
-### Named effect sets
+### Named capability bundles
 
-A capability declaration can name a reusable effect set:
+A capability declaration can name a reusable capability bundle:
 
 ```goose
 cap Clock;
 cap Fs;
 cap Io = { Clock, Fs };
-cap Full = { Io, Net };       // nested effect sets and a plain cap
+cap Full = { Io, Net };       // nested capability bundles and a plain cap
 
 fn save() uses { Io } { ... } // expands to Clock and Fs
 ```
 
-- Effect sets expand recursively in `uses`; duplicate members, unknown
-  capabilities, and cycles are rejected at resolution.
+- Capability bundles normalize to a flat, duplicate-free capability set:
+  nested bundles expand in place, duplicate members are removed, unknown
+  capabilities and cycles are rejected at resolution.
 - A bundle can also be provided as one binding:
   `provide { Full = MockFull }` expands to `Clock = MockFull`,
   `Fs = MockFull`, and `Net = MockFull`, checking that `MockFull` exposes a
   compatible overload for every member capability's operations.
-- An empty effect set (`cap Pure = {};`) is useful in `uses` but has no
+- An empty capability bundle (`cap Pure = {};`) is useful in `uses` but has no
   capabilities to provide.
 - Expansion is compile-time only and produces no runtime representation.
 
-Named effect sets are a static composition mechanism (a small step toward
+Named capability bundles are a static composition mechanism (a small step toward
 Blood effect rows / Scala context bundles); free row variables and
 union/subset constraints remain deferred.
 
@@ -411,6 +427,12 @@ source line. This works without C code generation. Capability contracts are a
 static authority dimension beside the existing runtime `effects` field, not a
 replacement for `requires`/`ensures` or `abortfree`.
 
+The report distinguishes **Source Declaration** (`uses decl` in text /
+`usesDeclared` in JSON when bundle expansion changes the spelling),
+**Expanded Requirement** (`uses`), and **Resolved Target** (`provide` and
+`capabilityRedirects`). The external library/CLI `tools/capaudit.py` provides
+snapshot/diff over this JSON for capability-boundary audit baselines.
+
 ### Deliberate limits
 
 `provide` performs lexical compile-time name resolution; it does not rewrite
@@ -425,6 +447,19 @@ implementation must be chosen by the caller.
 Because `provide` adds no runtime frame, handler, or dispatch table, it needs
 no special interaction rules with `return ... from`; normal Goose rules for
 long-distance returns still apply.
+
+### Lexical Provision Boundary
+
+A provision affects capability references resolved within its lexical scope;
+it does not retroactively rewrite independently resolved function bodies.
+
+- Direct `Clock::now()` inside a local `provide` block is redirected.
+- A nested function declared in that block inherits the binding.
+- A top-level helper called from inside the block keeps its original binding.
+- After the block ends the outer binding is restored.
+
+This is static lexical name resolution, not dynamic scoping or runtime DI.
+Covered by `test/typing/goosy_lexical_boundary.goose`.
 
 ## P3: explicit and effect-polymorphic capability handles
 
@@ -498,9 +533,21 @@ Properties of this pattern:
   the instantiated body calls `SystemClock::now` without `Clock`.
 - The callee's `uses` annotation is not inferred per handle. `read_with`
   must declare `uses { Clock }` even when called with `MockClock::now`, so
-  effect sets are approximated by the programmer for now.
+  capability bundles are approximated by the programmer for now.
 - A `provide` scope can discharge the callee's declared `uses` requirement
   at the call site.
+
+M5 capability status at a glance:
+
+| Concept | Current status |
+|---|---|
+| Ordinary function declaration `uses` | Implemented |
+| Generic function-value `uses { F }` propagation | Implemented |
+| Generic function parameter capability upper bound | Implemented |
+| Block function-value capability propagation | Implemented |
+| Storable function type carrying `uses` | Not part of this model |
+| Free capability-set variables | Not implemented (frozen) |
+| General Effect Row polymorphism | Not implemented (frozen) |
 
 Generic function bounds may also carry a capability upper bound:
 
@@ -535,7 +582,7 @@ research synthesis and M6–M10 plan.
 - `test/typing/goosy_explicit_handles.goose` — P3 explicit handle fixture.
 - `test/typing/goosy_effect_polymorphism.goose` — M3 effect-polymorphic
   generic handles (`uses { F }`) fixture.
-- `test/typing/goosy_effect_sets.goose` — M3 named effect-set bundles,
+- `test/typing/goosy_effect_sets.goose` — M3 named capability bundles,
   nested expansion, and bundle provision.
 - `test/typing/goosy_capability_interfaces.goose` — M4 capability interfaces,
   default implementations, and provider conformance.
@@ -543,7 +590,20 @@ research synthesis and M6–M10 plan.
   and effect polymorphism.
 - `test/typing/goosy_cap_refined_contract.goose` — M5 refinement contracts on
   capability operations.
+- `test/typing/goosy_contextual_block_values.goose` — trailing-block callbacks
+  under effect parameters, contextual bounds, and local provide.
+- `test/typing/goosy_lexical_boundary.goose` — lexical provision boundary.
+- `test/typing/goosy_bundle_normalization.goose` — bundle flattening and
+  duplicate normalization.
+- `test/typing/goosy_refine_trust_boundary.goose` — refinement trust boundary.
 - `samples/45_goosy_context_contracts.goose` — M5 contextual contract sample.
+- `samples/46_goosy_capability_patterns.goose` — M6–M10 realization patterns.
+- `samples/47_goosy_capkit_trace.goose` — package-level `capkit` runtime
+  capability trace/mock clock example.
+- `packages/capkit/` — ordinary Goose package for library-level capability
+  tracing and deterministic mocks.
+- `tools/capaudit.py` — external claims-JSON capability surface snapshot/diff
+  library and CLI (audit baseline prototype).
 - `test/errors_tc/goosy_*.goose` — typecheck-phase capability, provision, and
   refinement rejection tests with exact `// error:` markers.
 - `test/errors/goosy_*.goose` — parse/declaration-resolution rejections

@@ -136,7 +136,7 @@ inline void ResolveGoosyDecls(Ast &ast, vector<Diagnostic> &errors) {
                                              " predicate accepts every value of its base scalar type"));
         }
     }
-    // Resolve named effect sets (`cap Io = { Clock, Fs };`) before expanding
+    // Resolve named capability bundles (`cap Io = { Clock, Fs };`) before expanding
     // them in function uses/provide clauses.
     map<string_view, SCap *> cap_by_qname;
     for (auto c : ast.capdecls) cap_by_qname[c->qname] = c;
@@ -145,7 +145,7 @@ inline void ResolveGoosyDecls(Ast &ast, vector<Diagnostic> &errors) {
         auto &st = capstate[c];
         if (st == 2) return true;
         if (st == 1) {
-            ReportAt(c->line, cat("effect set ", c->qname, " contains a cycle"));
+            ReportAt(c->line, cat("capability bundle ", c->qname, " contains a cycle"));
             st = 2;
             return false;
         }
@@ -156,14 +156,8 @@ inline void ResolveGoosyDecls(Ast &ast, vector<Diagnostic> &errors) {
         for (auto &m : c->members) {
             auto target = ast.LookupCap(m.name, c->ns);
             if (!target) {
-                ReportAt(m.line, cat("unknown capability in effect set ", c->qname, ": ",
+                ReportAt(m.line, cat("unknown capability in capability bundle ", c->qname, ": ",
                                      m.name, GoosyCapSuggestion(ast, m.name)));
-                ok = false;
-                continue;
-            }
-            if (!seen.insert(target->qname).second) {
-                ReportAt(m.line, cat("capability ", target->qname,
-                                     " is listed twice in effect set ", c->qname));
                 ok = false;
                 continue;
             }
@@ -171,7 +165,15 @@ inline void ResolveGoosyDecls(Ast &ast, vector<Diagnostic> &errors) {
                 ok = false;
                 continue;
             }
-            kept.push_back({ target->qname, m.line, false });
+            // Bundles normalize to a flat, duplicate-free capability set;
+            // nested bundles are expanded in place.
+            if (target->is_bundle) {
+                for (auto &mm : target->members)
+                    if (seen.insert(mm.name).second)
+                        kept.push_back({ mm.name, m.line, false });
+            } else if (seen.insert(target->qname).second) {
+                kept.push_back({ target->qname, m.line, false });
+            }
         }
         c->members = std::move(kept);
         st = 2;
@@ -216,6 +218,28 @@ inline void ResolveGoosyDecls(Ast &ast, vector<Diagnostic> &errors) {
             if (TypeText(op.rets[i]) != TypeText(impl->rets[i])) return false;
         return true;
     };
+    auto DeclMismatch = [&](const CapOpDecl &op, SFunction *impl) -> string {
+        if (op.params.size() != impl->params.size())
+            return cat("parameter count: expected ", (uint64_t)op.params.size(),
+                       ", found ", (uint64_t)impl->params.size());
+        if (op.has_rets != impl->has_rets || op.rets.size() != impl->rets.size())
+            return cat("return count: expected ", (uint64_t)op.rets.size(),
+                       ", found ", (uint64_t)impl->rets.size());
+        if (!impl->generics.empty()) return {};
+        for (size_t i = 0; i < op.params.size(); i++) {
+            if (!op.params[i].type || !impl->params[i].type)
+                return cat("parameter ", (uint64_t)i, ": missing type annotation");
+            auto a = TypeText(op.params[i].type), b = TypeText(impl->params[i].type);
+            if (a != b)
+                return cat("parameter ", (uint64_t)i, ": expected ", a, ", found ", b);
+        }
+        for (size_t i = 0; i < op.rets.size(); i++) {
+            auto a = TypeText(op.rets[i]), b = TypeText(impl->rets[i]);
+            if (a != b)
+                return cat("return ", (uint64_t)i, ": expected ", a, ", found ", b);
+        }
+        return {};
+    };
     auto CheckConformance = [&](const CapProvide &p, SCap *cap) {
         // An interface lists its operation signatures explicitly. Without an
         // interface, functions declared in the capability's namespace are its
@@ -238,11 +262,18 @@ inline void ResolveGoosyDecls(Ast &ast, vector<Diagnostic> &errors) {
                 for (auto op : group)
                     for (auto impl : cands)
                         if (DeclMatches(*op, impl)) { ok = true; break; }
-                if (!ok)
-                    ReportAt(p.line, cat("provide: implementation namespace ", p.impl,
-                                         " function ", name,
-                                         " is not compatible with capability operation ",
-                                         cap->qname, "::", name));
+                if (!ok) {
+                    string detail;
+                    for (auto op : group)
+                        for (auto impl : cands)
+                            if (detail.empty()) detail = DeclMismatch(*op, impl);
+                    string msg = cat("provide: implementation namespace ", p.impl,
+                                     " function ", name,
+                                     " is not compatible with capability operation ",
+                                     cap->qname, "::", name);
+                    if (!detail.empty()) Append(msg, ": ", detail);
+                    ReportAt(p.line, msg);
+                }
             }
             return;
         }
@@ -285,10 +316,17 @@ inline void ResolveGoosyDecls(Ast &ast, vector<Diagnostic> &errors) {
                 declared = true;
                 if (DeclMatches(op, sf)) { ok = true; break; }
             }
-            if (declared && !ok)
-                ReportAt(sf->line, cat("capability default implementation ", sf->qname,
-                                       " is not compatible with its declared operation ",
-                                       cap->qname, "::", sf->name));
+            if (declared && !ok) {
+                string detail;
+                for (auto &op : cap->ops)
+                    if (op.name == sf->name && detail.empty())
+                        detail = DeclMismatch(op, sf);
+                string msg = cat("capability default implementation ", sf->qname,
+                                 " is not compatible with its declared operation ",
+                                 cap->qname, "::", sf->name);
+                if (!detail.empty()) Append(msg, ": ", detail);
+                ReportAt(sf->line, msg);
+            }
         }
     }
     auto ResolveProvides = [&](vector<CapProvide> &provides, string_view usens) {
@@ -297,7 +335,7 @@ inline void ResolveGoosyDecls(Ast &ast, vector<Diagnostic> &errors) {
         function<void(SCap *, string_view, Line)> add = [&](SCap *cap, string_view impl, Line line) {
             if (cap->is_bundle) {
                 if (cap->members.empty()) {
-                    ReportAt(line, cat("effect set ", cap->qname, " has no capabilities to provide"));
+                    ReportAt(line, cat("capability bundle ", cap->qname, " has no capabilities to provide"));
                     return;
                 }
                 for (auto &m : cap->members) {

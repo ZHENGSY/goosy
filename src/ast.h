@@ -1930,6 +1930,9 @@ struct SFunction {
     // Goosy: capabilities this function declares it uses (`uses { ... }`),
     // and capabilities it provides for its body (`provide { Cap = Impl }`).
     vector<CapUse> caps;
+    // Source spellings of `uses` entries before bundle expansion (for claims
+    // provenance: Source Declaration vs Expanded Requirement).
+    vector<string_view> uses_written;
     vector<CapProvide> provides;
     // Local provide bindings inherited from the lexical block where a nested
     // function was declared. Not written in source and not dumped.

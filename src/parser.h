@@ -475,7 +475,10 @@ struct Parser {
         Expect(T_RCURLY, context);
     }
     void ParseUsesClause(SFunction *sf) {
+        auto start = sf->caps.size();
         ParseUsesList(sf->caps, "uses clause");
+        for (size_t i = start; i < sf->caps.size(); i++)
+            sf->uses_written.push_back(sf->caps[i].name);
     }
     void ParseProvideBindings(vector<CapProvide> &out, const char *context) {
         lex.Next();
@@ -735,15 +738,15 @@ struct Parser {
             c->doc = doc;
             if (IsNext(T_ASSIGN)) {
                 c->is_bundle = true;
-                Expect(T_LCURLY, "effect set declaration");
+                Expect(T_LCURLY, "capability bundle declaration");
                 while (lex.tok != T_RCURLY) {
                     CapUse u;
                     u.line = CurLine();
-                    u.name = ParseQualifiedName("effect set declaration");
+                    u.name = ParseQualifiedName("capability bundle declaration");
                     c->members.push_back(u);
                     if (!IsNext(T_COMMA)) break;
                 }
-                Expect(T_RCURLY, "effect set declaration");
+                Expect(T_RCURLY, "capability bundle declaration");
                 Expect(T_SEMI, "capability declaration");
             } else if (lex.tok == T_LCURLY) {
                 c->is_interface = true;
