@@ -92,7 +92,7 @@ function binaryExpressions(operand) {
 }
 
 module.exports = grammar({
-  name: 'goose',
+  name: 'goosy',
 
   word: $ => $.identifier,
 

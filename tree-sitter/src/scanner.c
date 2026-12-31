@@ -18,17 +18,17 @@ enum TokenType {
     PROVIDE_KW,
 };
 
-void* tree_sitter_goose_external_scanner_create(void) { return NULL; }
+void* tree_sitter_goosy_external_scanner_create(void) { return NULL; }
 
-void tree_sitter_goose_external_scanner_destroy(void* payload) { (void)payload; }
+void tree_sitter_goosy_external_scanner_destroy(void* payload) { (void)payload; }
 
-unsigned tree_sitter_goose_external_scanner_serialize(void* payload, char* buffer) {
+unsigned tree_sitter_goosy_external_scanner_serialize(void* payload, char* buffer) {
     (void)payload;
     (void)buffer;
     return 0;
 }
 
-void tree_sitter_goose_external_scanner_deserialize(void* payload, const char* buffer, unsigned length) {
+void tree_sitter_goosy_external_scanner_deserialize(void* payload, const char* buffer, unsigned length) {
     (void)payload;
     (void)buffer;
     (void)length;
@@ -160,7 +160,7 @@ static bool scan_block_comment(TSLexer* lexer) {
     return true;
 }
 
-bool tree_sitter_goose_external_scanner_scan(void* payload, TSLexer* lexer, const bool* valid_symbols) {
+bool tree_sitter_goosy_external_scanner_scan(void* payload, TSLexer* lexer, const bool* valid_symbols) {
     (void)payload;
     // RETURN_FROM is valid right after `return` only; elsewhere `from` is
     // left to the grammar's own tokens.
