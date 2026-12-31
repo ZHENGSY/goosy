@@ -187,7 +187,7 @@ cmake --build build
 
 ## 运行与测试
 
-除非另有说明，以下所有命令均以 `goosy/` 为起始目录。
+除非另有说明，以下所有命令均以仓库根目录为起始目录。
 
 ### 正向 Goosy 样例
 
@@ -242,7 +242,7 @@ test/blood-parity/run.sh
 | Blood 指南中的 `Percent` 细化 | [`samples/43_blood_refinements.goose`](samples/43_blood_refinements.goose) | [`test/blood-examples/blood/b43_refinements/main.blood`](test/blood-examples/blood/b43_refinements/main.blood) |
 | 独立的 `easyracer` / `llm-gateway` layer 模式 | [`samples/44_blood_nested_layers.goose`](samples/44_blood_nested_layers.goose) | [`test/blood-examples/blood/b44_nested_layers/main.blood`](test/blood-examples/blood/b44_nested_layers/main.blood) |
 
-在 `goosy/` 下运行对照：
+在仓库根目录下运行对照：
 
 ```text
 $ test/blood-examples/run.sh
@@ -316,7 +316,7 @@ python3 test/run_tests.py --exe build/goosy --nocgen -j 4
 
 ## 实现说明
 
-所有 Goosy 行为均在编译器前端实现（路径相对 `goosy/`）：
+所有 Goosy 行为均在编译器前端实现（路径相对仓库根目录）：
 
 | 领域 | 文件 |
 |---|---|

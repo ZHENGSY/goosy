@@ -456,8 +456,7 @@ format checks, and sample 36 are self-contained and do not need those packages.
 
 ## Implementation notes
 
-All Goosy behavior is implemented in the compiler front end (paths relative to
-`goosy/`):
+All Goosy behavior is implemented in the compiler front end (paths relative to the repository root):
 
 | Area | Files |
 |---|---|
