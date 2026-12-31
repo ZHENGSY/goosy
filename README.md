@@ -1,8 +1,8 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/logo_white_fg_trans_bg.png">
-    <source media="(prefers-color-scheme: light)" srcset="docs/logo/logo_black_fg_trans_bg.png">
-    <img src="docs/logo/logo_black_fg_trans_bg.png" alt="Goosy" width="420">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/logo_white_fg_black_bg_plus_text.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/logo/logo_black_fg_white_bg_plus_text.png">
+    <img src="docs/logo/logo_black_fg_white_bg_plus_text.png" alt="Goosy" width="520">
   </picture>
 </p>
 
