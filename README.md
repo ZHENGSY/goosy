@@ -1,700 +1,523 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/logo/logo_white_fg_trans_bg_mini.png">
-  <source media="(prefers-color-scheme: light)" srcset="docs/logo/logo_black_fg_white_bg_mini.png">
-  <img alt="The Goose programming language" src="docs/logo/logo_black_fg_white_bg_mini.png">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/logo_white_fg_trans_bg.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/logo/logo_black_fg_trans_bg.png">
+    <img src="docs/logo/logo_black_fg_trans_bg.png" alt="Goosy" width="420">
+  </picture>
+</p>
 
-# The Goose Programming Language
+# Goosy — A Goose Fork Tinged with Blood
 
-> **Goosy fork (author: Simon Zheng):** this checkout adds compile-time-only capability contracts
-> (`cap`, `uses`, `provide`) and scalar refinement types (`type T = u8 where
-> ...`), inspired by the Blood language's effect system. All Goose
-> memory-model and performance guarantees are unchanged.
-> See [docs/goosy.md](docs/goosy.md) for the extensions,
-> [test/blood-parity/README.md](test/blood-parity/README.md) for the
-> `jkindrix/blood` algebraic-effect comparison,
-> [test/blood-examples/README.md](test/blood-examples/README.md) for the
-> Blood 0.0.27 example adaptations (samples 37-44), and
-> [docs/goosy-sync.md](docs/goosy-sync.md) for the upstream sync strategy.
+*Goosy：一只染上 Blood 色彩的 Goose 分支*
 
-A memory-safe systems language with no heap allocator, garbage collector, or
-lifetime annotations. In this repository's benchmarks, Goose runs faster than
-C++ and Rust while using less memory.
+[English](README.md) | [简体中文](README.zh-CN.md)
 
-[Tutorial](docs/tutorial.md) · [Reference](docs/reference.md) ·
-[Specification](docs/goose_spec.md) · [Command line](docs/command_line.md) ·
-[Packages](docs/packages.md) ·
-[Samples](samples/README.md) · [Benchmarks](bench/results.md) ·
-[Standard library](docs/stdlib.md)
+Goosy is authored and maintained by **Simon Zheng**. It is a systems language project forked from
+[Goose](https://github.com/aardappel/goose). It keeps Goose's no-heap data-stack
+memory model and whole-program C backend, and adds **compile-time-only
+capability contracts, scalar refinement types, static capability provision, and
+explicit capability handles**. None of these features allocates memory, adds a
+runtime check, changes a value layout, or emits a dispatch table: they are
+front-end metadata and checks only.
 
-Goose has syntax familiar to C and Rust programmers, but **there is no heap**.
-Every dynamic value lives inline on data stacks managed by the compiler.
-Growth advances a pointer, and memory is freed when its scope ends. The
-language's type and lifetime rules make this memory model safe to use.
+Goosy is inspired by the effect system of the
+[Blood programming language](https://github.com/jkindrix/blood). See
+[Inspired by Blood](#inspired-by-blood) and the runnable comparison fixtures
+under [`test/blood-parity/`](test/blood-parity/README.md).
 
-[![Discord Chat](https://img.shields.io/badge/chat-discord-blue)](https://discord.gg/397eZdbnsR)
-[![Twitter Follow](https://img.shields.io/twitter/follow/wvo.svg?style=social)](https://twitter.com/wvo)
+These features will also be submitted as language PRs to the official Goose
+repository. If those PRs are merged into the mainline, I would be very happy
+to use official Goose.
 
-## Why Goose
+## Roadmap and milestones
 
-* **Faster than C++ and than safe Rust, while memory safe.** Over sixteen
-  benchmarks Goose runs at 3.3x the speed of idiomatic C++, 1.16x hand-optimized
-  C++ and 1.12x the best safe Rust, and uses 1.9x, 1.3x and 1.2x less memory
-  ([results](bench/results.md)). These gains
-  come from Goose's data layouts and memory model.
-* **No allocator, no GC, no reference counting, no destructors.** Memory is a
-  handful of data stacks that the compiler assigns statically. Freeing a
-  structure with a million elements takes a single store, no matter how
-  deeply it is nested.
-* **Growth preserves references.** A reference into a growing array stays valid for as
-  long as the array does. In the corresponding benchmarks, Goose code uses typed
-  references where C++ must call `reserve` and safe Rust uses `u32` indices.
-* **Memory safe with zero annotations.** There is no lifetime syntax, there
-  are no aliasing or exclusivity rules, and there is no `unsafe`. The compiler
-  infers what every reference is rooted at and rejects references that could
-  outlive their owners.
-* **Nested data stays inline.** A string, an array of strings, a record with
-  variable-size fields and an array of those records are each stored as one
-  contiguous block that contains no pointers. An example record that takes 160 bytes
-  and one allocation in C++ takes 29 bytes and no allocations in Goose.
-* **Variable sized Enums.** Variable-mode ADTs store each value at
-  the size of its own variant rather than that of the largest variant. On the
-  benchmark that exercises this, they use 4x less memory than a Rust `enum`
-  and run at 2x its speed.
-* **Links narrower than pointers.** A relative reference stores a typed, checked
-  link as a 1, 2 or 4-byte offset. Structures built from them are position
-  independent and can be written straight to a file. Saving one is a single
-  write, and loading it is a single read followed by a verification pass that
-  rejects malformed or hostile data.
-* **Everything is built in place, guaranteed.** A value is constructed at its
-  final destination through any depth of calls. `items.push(parse(line))`
-  writes the parsed record directly into the array, and returning a growable
-  array by value does not copy it.
-* **Returns across multiple calls.** `return err from load` returns from a
-  function any number of frames up the call stack. It is checked statically,
-  and needs no unwinder, no `Result` type and no `?` on every call.
-* **Threads with no shared memory.** A worker is compiled as a separate program
-  with its own memory, and flat values are passed between threads through
-  typed queues with a `memcpy`. Data races, locks, atomics and memory
-  orderings do not exist in the language.
-* **Generics and higher-order functions with no overhead.** An untyped
-  parameter is generic. Function values are compile-time entities, so
-  `xs.filter() { it > 0 }` compiles to what a handwritten loop would look like and builds its
-  result directly in its destination.
-* **Compiles to C and can call C.** Goose compiles to one C file, so it runs wherever
-  a C compiler does and calls C directly through `extern fn`. The bundled
-  TinyCC backend compiles and runs a program in-process, with no build step.
+Goosy's direction and acceptance gates are recorded in
+[`docs/goosy-roadmap.md`](docs/goosy-roadmap.md):
 
-Start with the [tutorial](docs/tutorial.md) for an introduction by example, or
-use the [reference](docs/reference.md) to look up individual features. The exact
-rules are in the [specification](docs/goose_spec.md), and the
-[benchmarks](bench/results.md) report all measurements, including the cases
-where Goose is slower.
+- **M0 — Contracts baseline (Implemented):** `cap`/`uses`, scalar refinements,
+  `provide`, explicit handles, Blood comparison suites.
+- **M1 — Capability clarity and ergonomics (Committed next):** local static
+  provision scope, capability operation conformance, capability audit folded
+  into the existing `goosy check --claims` / `--claims-json` report,
+  actionable diagnostics.
+- **M2 — Refinement leverage (Under development):** wider compile-time
+  constant evaluation, refinement diagnostics, integration with Goose proof
+  facts.
+- **M3 — Full effect polymorphism (Deferred):** effect-set polymorphism and
+  static provider composition, gated on a design note and the zero-runtime
+  invariant.
 
-## Features
+Runtime handlers, stateful layers, runtime refinement traps, `fails` rows,
+and trait/derive systems are documented as deferred or non-goals in that file.
 
-This section highlights what sets Goose apart. See the [tutorial](docs/tutorial.md)
-for a fuller walkthrough, and the [samples](samples/README.md) for thirty-one
-complete programs.
+## Feature overview
 
-### One memory model: data stacks freed at scope exit
+| Priority | Feature | Syntax | Status |
+|---|---|---|---|
+| P0 | Named capabilities and `uses` contracts | `cap Clock;` / `fn f() uses { Clock }` | Implemented |
+| P1 | Scalar refinement types | `type Month = u8 where self >= 1 && self <= 12;` | Implemented (compile-time constants only) |
+| P2 | Static capability provision | `provide { Clock = MockClock }` | Implemented (lexical static redirection) |
+| P3 | Explicit capability handles | generic function-value parameters | Interim pattern; full effect-set polymorphism deferred |
 
-A program has the native call stack, static data and N data stacks, where the
-compiler works out N. A data stack is a large address-space reservation with a
-bump pointer, and there is no other memory. At most one resizable value is
-live per stack and it is always on top, so growth never moves anything and
-never needs a capacity check. The compiler proves this statically; the runtime
-tracks only the bump pointers.
+### P0: capabilities and `uses`
 
 ```goose
-for round in 3 {
-    var scratch: u8[>..] = [];                        // grow-only: growth is a pointer bump
-    for i in 100000 { scratch.push((i % 256) as! u8); }
-    print("round ", round, ": ", scratch.len, " bytes");
-}                                                     // the free: one store to the stack top
+cap Clock;
+cap Fs;
+
+fn Clock::now() -> u64 uses { Clock } { return 100; }
+fn Fs::write(v: u64) -> u64 uses { Fs } { return v + 1; }
+
+fn stamp() -> u64 uses { Clock } { return Clock::now(); }
+fn save(v: u64) -> u64 uses { Fs, Clock } {
+    return Fs::write(v) + Clock::now();
+}
 ```
 
-### Memory never moves, so references survive growth
+A call that requires a capability is accepted only when the caller (or a
+lexically enclosing function) declares it in `uses`, or an enclosing `provide`
+scope discharges it. Calls to capability-using function values are checked when
+the generic callee is instantiated. Otherwise Goosy reports a compile-time
+error:
+
+```text
+call to Clock::now requires capability Clock, which is not declared in the
+uses of main and not provided here
+```
+
+### P1: scalar refinements
 
 ```goose
-struct Item { id: i32, weight: f32 }
+type Month = u8 where self >= 1 && self <= 12;
+type SmallMonth = Month where self <= 6;
+type Ratio = f64 where self >= 0.0 && self <= 1.0;
 
-var items: Item[>..] = [];
-let first .= items.push(Item { 1, 0.5 });             // a reference to element 0
-for i: i32 in 2..1000001 { items.push(Item { i, 0.0 }); }
-first.weight = 99.5;                                  // still valid, a million pushes later
+fn quarter(m: Month) -> u8 { return (m - 1) / 3 + 1; }
+
+let m: Month = 12;       // accepted
+let bad: Month = 13;     // compile-time error: value 13 does not satisfy ...
 ```
 
-`push` returns a reference to the new element, so you can link elements
-while building the array. `vector<T>` and `Vec<T>` can reallocate and cannot
-guarantee that. Stable references are behind several of the benchmark wins.
+Refinements apply only to scalar bases (integers, floats, bool) and are checked
+on compile-time constant values at `let`/`var`/`const`, assignment, argument,
+return, field, array-element, and default-value fit sites. Non-constant values
+are accepted without a runtime check. Predicates use `self`, literals,
+arithmetic, bitwise, comparison, shift, and short-circuit logical operators.
 
-### Safe references, no annotations
-
-Every reference and slice has a static *root*: the variable that bounds its
-target's lifetime. A reference must not outlive the variable that owns its
-target or access that target through an incompatible type. The compiler infers
-roots and specializes functions for them, so no annotations are needed. There
-are no aliasing or exclusivity rules. When a lifetime check fails, the compiler
-reports both the reference's root and its destination:
+### P2: static provision
 
 ```goose
-fn longest(a: u8[:], b: u8[:]) -> u8[:] { if a.len >= b.len { a } else { b } }
+cap Clock;
 
-var outer: u8[>..] = [];
-var w = outer[..];
-{
-    var inner: u8[>..] = [];
-    format(inner, "inner text");
-    w = longest(outer, inner);     // error: storing a reference rooted at inner,
-}                                  //        which does not outlive the destination (§9.2)
+fn Clock::now() -> u64 uses { Clock } { return 100; }
+fn MockClock::now() -> u64 { return 7; }
+
+fn pure_clock() -> u64 provide { Clock = MockClock } {
+    return Clock::now();       // resolved at compile time to MockClock::now()
+}
 ```
 
-Use a slice `T[:]` to pass a range from any array kind without copying its
-elements. For example, `split` returns slices into its input, and a dictionary
-keyed by `u8[:]` stores views of strings instead of copies.
+`provide` is lexical and static. It permits calls needing the capability inside
+the providing function's body and redirects `Cap::op(...)` calls in that scope
+to `Impl::op(...)`. If `Impl` lacks the operation, type checking fails instead
+of falling back. There is no runtime handler frame or dispatch.
 
-### Nested data stays inline
+### P3: explicit handles
 
-Goose has a family of array types that differ only in how their size can
-change. Each array is stored packed as `[metadata][elements...]`, inline rather
-than behind a pointer to a separate block:
+Full effect polymorphism is not implemented. The interim pattern passes an
+ordinary generic function value as an explicit handle:
 
-| Type | What it is |
+```goose
+fn read_with<Read>() -> u64 uses { Clock } {
+    return Read();             // Clock is declared conservatively
+}
+
+fn read_without<Read>() -> u64 {
+    return Read();             // only pure handles may be passed here
+}
+```
+
+Inside `main`, `read_with(Clock::now)` and `read_with(MockClock::now)` are
+accepted while `Clock` is in scope; passing `Clock::now` to `read_without` is
+rejected at instantiation.
+
+The complete reference, predicate rules, and diagnostics are in
+[`docs/goosy.md`](docs/goosy.md).
+
+## What Goose cannot do (or does less cleanly)
+
+Goosy complements Goose's existing contracts (`requires`/`ensures`, claims,
+`checkfree`/`abortfree`) rather than replacing them. It adds the class of facts
+that can be erased entirely in the compiler front end:
+
+| Need | Goose | Goosy |
+|---|---|---|
+| State in a signature that a function may use a clock or filesystem | Convention, naming, or review; no compiler-enforced authority declaration | `fn f() uses { Clock, Fs }`; callers must declare or `provide` the capability |
+| Prove a helper does not reach an external authority | Not expressible as a checked property | A missing `uses` entry is a typecheck error |
+| Swap an implementation for a scope without runtime dispatch | Pass function values/structs through every layer, or use a global switch (runtime state, prone to interference) | `fn f() provide { Clock = FixedClock }` redirects `Cap::op` lexically at compile time |
+| Reject an effectful function value passed to a pure higher-order function | Function values carry types, not capability requirements | Checked when the generic callee is instantiated |
+| Give a scalar domain concept a reusable name and invariant | Repeat `requires`/`ensures`, assertions, or helper functions at each site | `type Month = u8 where self >= 1 && self <= 12;`, checked at all constant fit sites |
+| Narrow an existing domain type | Repeat the condition at each use site | `type SmallMonth = Month where self <= 6;` |
+
+In short, three gaps in Goose's contract language are closed: **authority is
+invisible in signatures**, **test wiring either pollutes signatures or
+introduces runtime state**, and **scalar domain invariants are scattered**.
+Array bounds, length relationships, `checkfree`/`abortfree` guarantees, and
+runtime input validation remain Goose's job.
+
+Full side-by-side discussion in the companion blogs:
+[English: What You Gain on Top of Goose's Zero-Runtime-Cost Model](docs/blog-goosy-beyond-goose-en.md) /
+[中文：在 Goose 的零运行时成本上，多得到的是什么](docs/blog-goosy-beyond-goose.md),
+plus the [detailed comparison note](docs/goosy-beyond-goose.md).
+
+## Inspired by Blood
+
+Goosy's effect-related design was studied directly against
+[`jkindrix/blood`](https://github.com/jkindrix/blood), a systems language with
+algebraic effects, handlers, row polymorphism, linear types, and multiple
+dispatch. The reference checkout used for this release is Blood commit
+`3ceccbd2d0a57d43bf6d45a197fdc90d553eddf2` (2026-12-12), with its `blood 0.2.0`
+bootstrap compiler built locally against Rust and LLVM 18.
+
+What Goosy took from Blood:
+
+- **Effects are part of a function's contract.** Blood writes
+  `fn f() -> T / {Effect}` and checks that a function's inferred effects are a
+  subset of its declared row. Goosy writes `fn f() -> T uses { Eff }` and
+  rejects undeclared capabilities in the body.
+- **Effect rows are directional.** In Blood, `pure <: effectful`, but not the
+  reverse. Goosy likewise accepts a pure function value where a capability-using
+  handle is expected, and rejects an effectful function value passed to a callee
+  that does not declare (or provide) the capability.
+- **Handlers discharge effects statically where possible.** Blood's
+  `with Handler handle { ... }` discharges an effect for a dynamic region.
+  Goosy's `provide { Eff = Impl }` discharges and redirects the capability at
+  compile time, with no runtime evidence, continuation, or handler state.
+- **Purity/effect checking is a type-level obligation.** Neither language
+  permits an effectful function to masquerade as pure.
+
+A second comparison suite targets the separately installed
+`anomalyco/blood` 0.0.27 toolchain (`~/.blood/bin/blood`), whose service and
+layer model is closer to Goosy's static capabilities. Its Goosy-relevant
+examples are adapted as samples 37-44, matched against deterministic probes
+executed by the real Blood 0.0.27 compiler, and documented with a complete
+inspection table and non-equivalence notes in
+[`test/blood-examples/README.md`](test/blood-examples/README.md).
+That suite runs 10/10 checks: eight byte-for-byte output pairs plus Blood's
+runtime refinement trap (exit 101) matched against Goosy's compile-time
+rejection of the same invalid constant.
+
+What Goosy deliberately does not implement:
+
+- **No runtime algebraic-effect handlers, `perform`, `resume`, aborting
+  handlers, or handler return clauses.** Blood's tests involving mutable
+  handler state, resumed continuations, or return-clause transformations are
+  adapted with lexical `provide`, nested helper functions, and ordinary static
+  variables in the mock implementation. These adaptations preserve the test's
+  observable result but are not runtime region semantics.
+- **No row variables or qualified effect paths.** Goosy's `uses` sets are
+  explicit and non-polymorphic; effect-set union/subset polymorphism is
+  deferred (P3 currently uses explicit function-value handles).
+- **No effect-aware multiple dispatch or coroutine effects.** Blood tests that
+  depend on modules, qualified rows, or dispatch on effect rows are outside the
+  current Goosy subset.
+
+The adapted fixtures and the exact Blood-vs-Goosy results are documented in
+[`test/blood-parity/README.md`](test/blood-parity/README.md). The
+fixture runner checks 18 adaptations (13 positive programs and 5 rejection
+programs), and Goosy passes all 18. A locally built Blood bootstrap compiler
+matched the golden output on 7 of the 12 runtime-positive cases, rejected the
+case Blood itself marks `COMPILE_FAIL` as expected, and failed to compile the
+other 5 cases with Blood compiler errors on that build; Goosy's expected
+outputs for those 5 come from the `// EXPECT:` markers in Blood's own tests.
+The adapted `t03_effect_scope_leak_cross` case is a documented Blood
+`COMPILE_FAIL` (its GAP 3A); Goosy accepts it because its capability model
+checks the provided lexical scope, which is an intentional difference rather
+than a runtime-handler equivalence.
+
+## Repository layout
+
+- `src/` — compiler front end, type checker, C backend, and TinyCC runner.
+  Goosy's extensions live in `src/ast.h`, `src/parser.h`, `src/resolve.h`,
+  `src/goosy.h`, `src/typecheck_exprs.h`, `src/typecheck_calls.h`, and
+  `src/main.cpp`.
+- `docs/goosy.md` — Goosy feature reference and implementation map.
+- `docs/goosy-roadmap.md` — roadmap, milestones, exit criteria, and
+  explicit non-goals.
+- `docs/goosy-m2-design.md` — M2 research, soundness boundary, shipped
+  refinement improvements, and deferred items.
+- `docs/goosy-beyond-goose.md` — what Goosy can enforce or express that
+  Goose cannot, with side-by-side examples and limits.
+- `docs/blog-scala-blood-goosy.md` — technical blog on the Scala/Blood
+  ideas behind Goosy's capabilities and refinements, and what was left out.
+- `docs/blog-goosy-beyond-goose-en.md` — companion blog on what the new
+  features let Goosy do on top of Goose (English).
+- `docs/blog-goosy-beyond-goose.md` — companion blog on what the new
+  features let Goosy do on top of Goose (Chinese).
+- `docs/goosy-sync.md` — upstream Goose sync and merge runbook.
+- `test/typing/goosy_*.goose` — 3 positive fixtures.
+- `test/errors/goosy_*.goose` — 10 parse/resolution rejection fixtures.
+- `test/errors_tc/goosy_*.goose` — 11 typecheck rejection fixtures.
+- `test/blood-parity/goosy/` — 18 adaptations of `jkindrix/blood 0.2.0`
+  effect-system tests, plus `run.sh` and the comparison report.
+- `test/blood-examples/` — Blood 0.0.27 example probes, Goosy sample
+  comparison runner (`run.sh`), and full inspection/mapping report.
+- `samples/36_goosy_contracts.goose` — end-to-end Goosy contract sample.
+- `samples/37_blood_memfs_defer.goose` through
+  `samples/44_blood_nested_layers.goose` — Blood 0.0.27 example
+  adaptations verified against actual Blood output.
+- Upstream Goose docs (`docs/tutorial.md`, `docs/reference.md`,
+  `docs/goose_spec.md`, `docs/stdlib.md`, `bench/`, `stdlib/`) describe
+  the inherited language.
+
+## Prerequisites
+
+For Goosy itself (verified on macOS arm64 with Apple Clang; the upstream build
+also supports Linux with a C++20 compiler):
+
+- CMake 3.27 or later
+- A C++20 compiler (Clang, GCC, or MSVC)
+- Python 3 (for the Goose test and sample runners)
+- Ninja is optional but used in the commands below (`-G Ninja`); omit it to use
+  the platform's default generator
+- TinyCC is bundled in `third_party/` and needs no separate install
+
+Goosy's core build does not need LLVM, Rust, or Blood. Building Blood for the
+reference comparison is optional and requires Rust/Cargo, LLVM 18, and a C
+compiler; see the Blood report for the exact commands used.
+
+## Build
+
+```bash
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+./build/goosy version
+```
+
+If Ninja is unavailable, configure with the default generator instead:
+
+```bash
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+```
+
+The compiler locates Goosy's standard library relative to the source tree it
+was built from. No installation step is needed for local runs.
+
+## Run and test
+
+All commands below start in the repository root unless noted.
+
+### Positive Goosy fixtures
+
+```bash
+./build/goosy run test/typing/goosy_capabilities.goose
+# 100 106 19 7 7
+
+./build/goosy run test/typing/goosy_refinements.goose
+# 12 5 8 -4 6 0.5 true
+
+./build/goosy run test/typing/goosy_explicit_handles.goose
+# 10 20 20
+```
+
+Compare against the blessed outputs in `test/expected/goosy_*.out`.
+
+### Rejection fixtures
+
+`test/errors/` fixtures fail during parsing or declaration resolution;
+`test/errors_tc/` fixtures parse and fail during type checking. Each fixture
+contains a `// error:` substring that must appear in the diagnostic.
+
+```bash
+./build/goosy --check test/errors_tc/goosy_cap_missing_use.goose; echo $?   # 1
+./build/goosy --check test/errors_tc/goosy_refine_literal_arg.goose; echo $? # 1
+./build/goosy --check test/errors/goosy_cap_duplicate.goose; echo $?          # 1
+```
+
+The full fixture runner checks every declaration, dump/reparse roundtrip,
+typecheck rejection, generated C, and expected output when C generation is
+enabled.
+
+### Blood parity fixtures
+
+```bash
+test/blood-parity/run.sh
+# blood parity: 18/18 passed
+```
+
+The script uses `build/goosy` by default; pass a compiler path as its argument
+or set `GOOSE`. Positive fixtures are executed with `goosy run` and compared
+against their `// EXPECT:` lines. Rejection fixtures are checked with
+`goosy --check` and all `// error:` lines must appear in the diagnostic output.
+
+### Blood 0.0.27 example comparison
+
+With Blood 0.0.27 installed at `~/.blood/bin/blood` (override with `BLOOD`, or
+pass Goosy's compiler path as the first argument):
+
+Sample-to-probe mapping:
+
+| Blood example(s) | Goosy program | Blood comparison probe |
+|---|---|---|
+| `hello.blood`, `memfs.blood`, `defer.blood` | [`samples/37_blood_memfs_defer.goose`](samples/37_blood_memfs_defer.goose) | [`test/blood-examples/blood/b37_memfs_defer/main.blood`](test/blood-examples/blood/b37_memfs_defer/main.blood) |
+| `top3.blood` | [`samples/38_blood_top3.goose`](samples/38_blood_top3.goose) | [`test/blood-examples/blood/b38_top3/main.blood`](test/blood-examples/blood/b38_top3/main.blood) |
+| `cli/main.blood` | [`samples/39_blood_cli.goose`](samples/39_blood_cli.goose) | [`test/blood-examples/blood/b39_cli/main.blood`](test/blood-examples/blood/b39_cli/main.blood) |
+| `concurrency.blood`, `par_bytes_tests.blood` | [`samples/40_blood_tasks.goose`](samples/40_blood_tasks.goose) | [`test/blood-examples/blood/b40_tasks/main.blood`](test/blood-examples/blood/b40_tasks/main.blood) |
+| `kqueue_server.blood`, `io.blood` | [`samples/41_blood_kv_protocol.goose`](samples/41_blood_kv_protocol.goose) | [`test/blood-examples/blood/b41_kv_protocol/main.blood`](test/blood-examples/blood/b41_kv_protocol/main.blood) |
+| `filter.blood`, `byte_keys.blood`, `bytes.blood` | [`samples/42_blood_text_filters.goose`](samples/42_blood_text_filters.goose) | [`test/blood-examples/blood/b42_text_filters/main.blood`](test/blood-examples/blood/b42_text_filters/main.blood) |
+| Blood guide `Percent` refinement | [`samples/43_blood_refinements.goose`](samples/43_blood_refinements.goose) | [`test/blood-examples/blood/b43_refinements/main.blood`](test/blood-examples/blood/b43_refinements/main.blood) |
+| standalone `easyracer` / `llm-gateway` layer patterns | [`samples/44_blood_nested_layers.goose`](samples/44_blood_nested_layers.goose) | [`test/blood-examples/blood/b44_nested_layers/main.blood`](test/blood-examples/blood/b44_nested_layers/main.blood) |
+
+Run comparison from the repository root:
+
+```text
+$ test/blood-examples/run.sh
+PASS b37_memfs_defer <-> 37_blood_memfs_defer.goose
+PASS b38_top3 <-> 38_blood_top3.goose
+PASS b39_cli <-> 39_blood_cli.goose
+PASS b40_tasks <-> 40_blood_tasks.goose
+PASS b41_kv_protocol <-> 41_blood_kv_protocol.goose
+PASS b42_text_filters <-> 42_blood_text_filters.goose
+PASS b43_refinements <-> 43_blood_refinements.goose
+PASS b44_nested_layers <-> 44_blood_nested_layers.goose
+--- refinement trap/check pair ---
+PASS b43_trap (Blood runtime trap, exit 101)
+PASS goosy/percent_trap.goose (compile-time rejection)
+---
+blood examples: 10/10 checks passed
+```
+
+Each paired check runs an adapted Blood package with the actual Blood CLI and
+compares its stdout byte-for-byte with the matching Goosy sample in
+`samples/37_...` through `samples/44_...`. The report in
+[`test/blood-examples/README.md`](test/blood-examples/README.md)
+records every installed and standalone Blood example inspected, the Goosy
+mapping for each, and the deliberate refinement difference: Blood traps at
+runtime on `Percent(101)` while Goosy rejects the same constant at compile
+time.
+
+### Sample 36 (JIT and C backend)
+
+```bash
+./build/goosy run samples/36_goosy_contracts.goose
+# month 12 small 6 quarter 2 ratio 0.5
+# real 100 106 mock 19
+# handle 100 7
+
+./build/goosy build samples/36_goosy_contracts.goose -o /tmp/goosy36
+/tmp/goosy36
+rm -f /tmp/goosy36
+```
+
+The Blood 0.0.27 adaptations 37-44 are likewise run as normal samples:
+
+```bash
+./build/goosy run samples/37_blood_memfs_defer.goose
+./build/goosy run samples/44_blood_nested_layers.goose
+python3 samples/run_samples.py --exe build/goosy
+```
+
+### Format, roundtrip, and dump
+
+```bash
+./build/goosy --roundtrip --check test/typing/goosy_capabilities.goose >/dev/null
+./build/goosy format --verify test/typing/goosy_*.goose test/errors_tc/goosy_*.goose
+```
+
+The parse-error fixtures in `test/errors/` cannot be formatted because they do
+not parse; `format --verify` skips them by design.
+
+### Full Goose regression suite
+
+```bash
+python3 test/run_tests.py --exe build/goosy --nocgen -j 4
+```
+
+`--nocgen` runs the parse/resolve/typecheck/roundtrip checks without building
+generated C. The upstream suite includes graphics, audio, UI, and physics
+fixtures that may fetch external packages (`goose_gfx`, SDL, Nuklear/Box3D)
+through `~/.goose` when they are not prebuilt; on an offline machine those
+tests can block on network cloning. The Goosy fixtures, Blood parity programs,
+format checks, and sample 36 are self-contained and do not need those packages.
+
+## Test matrix
+
+| Suite | Count | What it verifies |
+|---|---:|---|
+| `test/typing/goosy_*.goose` | 3 | Positive capability, refinement, and explicit-handle behavior with expected outputs |
+| `test/errors/goosy_*.goose` | 10 | Parse/resolution rejection of malformed capabilities, provisions, and refinements |
+| `test/errors_tc/goosy_*.goose` | 11 | Typecheck rejection of missing/duplicate capabilities, bad provision targets/ops, and refinement violations |
+| `test/blood-parity/goosy/*.goose` | 18 | `jkindrix/blood 0.2.0` effect-system cases adapted to Goosy (13 positive, 5 rejection) |
+| `test/blood-examples/run.sh` | 10 checks | Eight Blood 0.0.27 probe-vs-Goosy output pairs, Blood runtime refinement trap, Goosy compile-time rejection |
+| `samples/36_goosy_contracts.goose` | 1 | End-to-end Goosy contract program run via JIT and native C backend |
+| `samples/37_*` through `samples/44_*` | 8 | Blood 0.0.27 example adaptations with expected outputs run through the sample runner and Blood comparison runner |
+| `test/run_tests.py --nocgen` | upstream | Full Goose front-end and roundtrip suite (package-dependent tests may need network) |
+
+## Implementation notes
+
+All Goosy behavior is implemented in the compiler front end (paths relative to
+`goosy/`):
+
+| Area | Files |
 |---|---|
-| `T[k]` | fixed size, known at compile time |
-| `T[]`, `T[varint]` | sized at construction, frozen after; a fixed or variable-width length |
-| `T[..k]`, `T[..]` | capacity inline; grows and shrinks within it |
-| `T[>..]` | **grow-only**: the most commonly used kind; references into it stay valid |
-| `T[>..<]` | **grow-shrink**: stacks, queues, heaps |
-
-Strings are `u8` arrays: `u8[>..]` is a builder, `u8[]` a finished string
-stored inline inside its parent, `u8[..16]` a small string inside a struct,
-and `u8[:]` a view. A struct may contain variable-size fields, stored inline in
-declaration order, so a record is a contiguous byte sequence with no pointer
-indirection:
-
-```goose
-struct Item  { sku: u8[varint], qty: varint, cents: varint }
-struct Order { id: varint, customer: u8[varint], items: Item[varint] }
-
-var book: Order[>..] = [];
-book.push(Order { id: 1001, customer: "alice",
-                  items: [Item { sku: "SKU-441", qty: 2, cents: 1999 },
-                          Item { sku: "SKU-7", qty: 1, cents: 500 }] });
-```
-
-That order is **29 bytes and 0 allocations**. As C++ `std::string` +
-`std::vector<Item>` it is 160 bytes and 1 allocation, and as Rust `String` +
-`Vec<Item>` it is 153 bytes and 4 allocations. An entire order book is a single
-array, so reading it streams through the cache. Because elements have variable
-size, the array is sequential: you can iterate it, not index it (unless you
-keep a separate array of references as an index).
-
-### Enums in two sizes
-
-Algebraic data types are the only form of dynamic polymorphism; there is no
-inheritance and there are no vtables. Every ADT can be stored in two ways,
-chosen at the point of use. Fixed mode (`Shape`) stores a tag plus room for
-the largest payload, so values can be indexed and overwritten. Variable mode
-(`Shape..`) gives each value the exact size of its variant. You can take
-references *into* a variable-mode payload, at the cost of sequential iteration
-and not being able to change a value's variant:
-
-```goose
-enum Shape { Circle { r: f64 }, Rect { w: f64, h: f64 }, Dot }
-
-var packed: Shape..[>..] = [];                 // 9, 17 and 1 bytes, not 17 each
-packed.push(Shape.Circle { r: 1.0 });
-packed.push(Shape.Rect { w: 2.0, h: 3.0 });
-packed.push(Shape.Dot);
-for s in packed {
-    match s { Rect &r => { r.w += 1.0; }, _ => {} }   // edits the payload in place, inside the array
-}
-```
-
-You can also dispatch on a variant with *case functions* by defining one
-overload per variant. Calls jump through a tag table, and the compiler checks
-that every variant is handled:
-
-```goose
-fn area(s: Shape.Circle) -> f64 { 3.14159 * s.r * s.r }
-fn area(s: Shape.Rect) -> f64   { s.w * s.h }
-fn area(s: Shape.Dot) -> f64    { 0.0 }
-
-for s in packed { print(s, " area ", area(s)); }
-```
-
-### Links narrower than pointers
-
-A `T&` is a machine address: it takes eight bytes and never dangles. A
-*relative reference* is the same link stored as a narrow offset. A `T&<u32>`
-is measured from the field itself to a target in the same array, so the
-structure is position independent. A `T&<u32 in pool>` is measured from the
-base of a named pool, so other arrays can link into the pool. `T&<u32>?` uses
-offset 0 as null. Here is a binary search tree in one grow-only array, with
-12-byte nodes:
-
-```goose
-struct Node { key: i32, left: Node&<u32>?, right: Node&<u32>? }   // 12 bytes, links included
-
-fn insert(pool: Node[>..]&, key: i32) {
-    if pool.len == 0 { pool.push(Node { key: key }); return; }
-    var cur .= pool[0];                             // .= binds a reference; = would copy the node
-    loop {
-        if key == cur.key { return; }
-        let next = if key < cur.key { cur.left } else { cur.right };
-        if next { cur .= next; continue; }          // narrowed by `if`: next is a Node&
-        if key < cur.key { cur.left .= pool.push(Node { key: key }); }
-        else             { cur.right .= pool.push(Node { key: key }); }
-        return;
-    }
-}
-```
-
-References are transparent (there is no `*` or `->`). `.=` binds or retargets
-a reference, and `Node?` is a nullable reference that `if`, `guard` and
-`assert` narrow. The insert is one push and one store, and the push cannot
-invalidate `cur`. When lifetimes are not nested, the standard library's
-[`slot_pool<T>`](docs/stdlib.md#slot_pool) pairs a grow-only `items` array
-with a freelist. `alloc_ref` reuses a free slot or
-pushes a new one, and `free` returns a slot to the pool. Since a slot's memory is never actually freed, reading through a stale reference
-returns a *different value of the same type* instead of corrupting memory.
-
-[`slice_pool<T>`](docs/stdlib.md#slice_pool) provides contiguous runs with
-allocation, free and resize operations. The language features `reusable` and
-`reusable[]` are **deprecated** in favor of these pool types. They remain
-available for existing code and the [remaining migration gaps](docs/design/root_structs.md#what-still-keeps-reusable-in-the-language);
-removal is a later step.
-
-### Saving and loading data as bytes
-
-```goose
-var image: u8[>..] = tree.to_bytes();           // a framed byte image of the whole array
-var loaded, ok = from_bytes<Node[>..]>(image);  // verified before it becomes a value
-image[image.len - 3] = 200;                     // tamper with a link ...
-var bad, bok = from_bytes<Node[>..]>(image);    // ... and it is false and an empty array
-```
-
-Because the tree's links are self-relative, the bytes are valid at any address.
-You can write them straight to disk and read them back with no serializer,
-schema, or pointer fixups. Before constructing a value, `from_bytes` verifies
-the framing, tags, lengths, and links; on corrupt or hostile input it returns
-`false` instead of producing a bad reference.
-
-### In-place construction
-
-Under the copy-free construction guarantee
-([spec §4.3](docs/goose_spec.md#43-the-in-place-construction-guarantee)), every
-value is built directly at its final destination, which callers pass down
-through the call chain. A function returning a grow-only array by value writes
-its elements directly into the caller's variable, or into a field of the record
-being built inside another array, so out-parameters are rarely needed.
-
-```goose
-words.push(str("word", i));                    // formatted straight into the new element
-let evens = xs.filter() { it % 2 == 0 };       // built straight into `evens`: no temporary
-book.push(Order { id: 1001, customer: "alice", items: parse_items("SKU-441:2:1999;SKU-7:1:500") });
-```
-
-### Returning errors across calls
-
-```goose
-struct User { name: u8[..16], age: i32 }
-
-fn load(text: u8[:]) -> User[>..], u8[] {
-    var users: User[>..] = [];
-    each_split(text, '\n') { users.push(parse_user(it)); };
-    return users, "";
-}
-
-fn parse_user(line: u8[:]) -> User {              // returns a User: no Result, no error parameter
-    let comma = find(line, ",");
-    guard comma >= 0 else { return [], str("expected name,age: ", line) from load; }
-    let age, ok = parse_int(line[comma + 1..]);
-    guard ok else { return [], str("bad age: ", line) from load; }
-    let name = trim(line[..comma]);
-    return User { name: name, age: age as i32 };
-}
-```
-
-`return E from f` returns `E` as the result of the innermost active call of
-`f`, however many frames up that call is. Intermediate functions keep their
-normal signatures. The compiler checks statically that every call to
-`parse_user` happens inside a call to `load`, making uncaught returns
-impossible at runtime. Each frame checks a hidden discriminant instead of
-unwinding the stack, and the error message is built directly in `load`'s return
-slot. The parsers in the samples use this for every syntax error.
-
-### Generics and function blocks
-
-```goose
-fn twice(x) { x + x }                              // an untyped parameter is a generic one
-
-fn each_pair<T, F>(xs: T[:]) {                     // F is a function value: a compile-time entity
-    for i in 0..xs.len - 1 { F(xs[i], xs[i + 1]); }
-}
-
-fn first_gap(xs: i64[:]) -> i64 {
-    each_pair(xs) { a, b => if b - a > 1 { return a; } };   // returns from first_gap, not each_pair
-    return -1;
-}
-
-let evens = xs.filter() { it % 2 == 0 };
-let total = fold(xs, 0) { acc, x => acc + x };
-sort(xs) { a, b => a > b };
-```
-
-Everything is monomorphized. Type arguments are inferred from argument types;
-type parameters that do not appear in those types can be supplied explicitly.
-Function values are passed as generic parameters. Every call to a function
-value is direct and can be inlined, function values cannot escape, and there
-are no closure objects or function pointers, so a higher-order function
-compiles down to a normal loop. A block may `return` from its lexically
-enclosing function, and nested functions can use the enclosing function's
-locals.
-
-### Threads with no shared memory
-
-```goose
-thread_fn worker() {                                // a separate program with its own memory
-    loop {
-        let job = qget<Job>();                      // blocks on the typed queue for Job
-        guard job.n >= 0 else { break; }            // -1 means stop
-        qput(Result { n: job.n, digits: count_digits(job.n) });
-    }
-}
-
-for i in n { ids.push(thread_spawn(worker)); }
-```
-
-There is no shared mutable memory. A `thread_fn` and everything it calls is
-compiled as its own program with its own data stacks and its own copies of the
-globals. Values are passed between threads through typed queues, one per
-type, and must be *flat*, with no references at any depth. Passing them is
-cheap because a flat Goose value is contiguous: a job or result can include
-bulk data such as pixels, and passing it is a single `memcpy`.
-
-A failed check or `abort` in a worker started with `thread_spawn_contained`
-ends only that worker. Instead of printing to stderr, the error message is
-passed to the caller waiting on the worker, so a supervisor can log it and
-start another:
-
-```goose
-var why: u8[>..] = [];
-while !thread_wait(thread_spawn_contained(serve, attempt), why) {
-    log(why);                                       // "assert failed (serve.goose:12)"
-    why.clear();
-    attempt++;
-}
-```
-
-The first `thread_wait(id, msg)` for a worker takes the message; a caller
-that doesn't ask for it loses it.
-
-### Compiling to and calling C
-
-```goose
-extern fn hypot(x: f64, y: f64) -> f64;             // straight from libm
-extern fn crc32_bytes(s: const u8[:]) -> u32;       // a slice crosses as { data, len }
-extern fn stats_of(xs: i32[:], out: Stats&);        // a struct filled through a pointer
-```
-
-An `extern fn` binds a Goose signature to a C symbol. The `math` and `os`
-modules use this interface. Only types with supported C representations may
-cross the boundary; unsupported signatures are rejected at the declaration.
-The compiler emits one C file for the whole program. The bundled TinyCC
-backend can compile and run that C inside the Goose compiler's process.
-
-### Where the speed comes from
-
-Much of the speed comes from the memory model: no heap allocation or
-per-object teardown, contiguous data, narrow links, and enums sized for the
-variant they contain. Every index is bounds-checked, and the compiler removes
-checks it can prove unnecessary. Adding an `assert` on a slice length is often
-enough for the compiler to remove the remaining checks in a loop so it can
-vectorize. Run with `--bce-lines` to see which checks remain. Mark a function
-`checkfree fn` to make any remaining bounds check a compile error, or
-`abortfree fn` to rule out everything that can abort, state what
-its callers must establish with `requires i < xs.len` after its results, what
-it gives them with `-> at: i64 ensures at < xs.len`, proven at every return, or
-use index types to preserve validation done while building a graph. A check that
-can only fail, such as `xs[xs.len]`, is a compile error.
-Benchmark measurements use whole-process wall-clock time, including teardown.
-
-| Geometric mean over 16 benchmarks | vs idiomatic C++ | vs hand-optimized C++ | vs best safe Rust |
-|---|---:|---:|---:|
-| speed, MSVC backend | 3.51x | 1.24x | 1.13x |
-| speed, clang backend | 3.54x | 1.26x | 1.19x |
-| peak memory | 1.95x less | 1.32x less | 1.25x less |
-
-The [summary](bench/summary.md) explains the gains and losses;
-[results.md](bench/results.md) has every measurement, and
-[design.md](bench/design.md) explains what the suite tests.
-
-### Limitations
-
-* You have to think about where data lives: who owns it, and how long its
-  scope lasts. Usually the owner is the function that builds the data, which
-  needs no extra work; when it is not, use a `slot_pool` or `slice_pool`.
-* Recursive functions cannot keep growable data across a recursive call.
-  Scratch data must end before the call, and data that outlives the call is
-  passed in as a pool.
-* Arrays of variable-size elements can be iterated but not indexed (unless
-  you keep an index of references beside them). A fixed-mode enum cannot be
-  pointed into, and a variable-mode one cannot be overwritten. You make this
-  choice per container.
-* There are no escaping closures, no function pointers and no dynamic
-  dispatch beyond ADT tags, and only whole-program compilation is supported.
-* If you keep using a reference to a slot after returning it to a pool, you
-  will read whatever the next allocation put there. That is a logic bug, not
-  memory corruption.
-
-[Tutorial §18](docs/tutorial.md#18-limitations) has the full list.
-
-## Install a release
-
-Prebuilt compilers for Windows (x64), Linux (x64) and macOS (Apple silicon
-and Intel) are on the [releases page](https://github.com/aardappel/goose/releases),
-with the graphics, audio, ui and physics packages compiled in. Unpack one
-anywhere and put its directory on PATH: the compiler looks for the standard
-library, TinyCC's runtime and the bundled packages next to the executable, and
-stores build output under `~/.goose` (`GOOSE_HOME`). The archive also includes
-these docs, the samples and the VS Code extension.
-
-Each release includes a `SHA256SUMS` file. Save it beside the archive for your
-platform and, in that directory, run:
-
-- Linux: `sha256sum -c --ignore-missing SHA256SUMS`
-- macOS: `shasum -a 256 -c --ignore-missing SHA256SUMS`
-- Windows (PowerShell), which prints `True` for a good archive:
-  `(Get-FileHash goose-*-windows-x64.zip).Hash -eq (-split (Select-String windows-x64 SHA256SUMS).Line)[0]`
-
-Running a program in-process (`goose file.goose`) needs nothing else on
-Windows. On Linux it needs the C library's headers (`libc6-dev`, or
-`glibc-devel`); on macOS, the SDK of the Xcode command line tools
-(`xcode-select --install`). `goose build` also needs a C compiler: Visual
-Studio 2022 or later, or clang, on Windows; gcc or clang elsewhere. The Linux
-compiler needs glibc 2.35 or later (Ubuntu 22.04, Debian 12), and the macOS
-compiler needs macOS 13.3 or later. On macOS, clear the quarantine attribute on
-the unpacked directory with `xattr -dr com.apple.quarantine` before running the
-binary.
-
-On macOS, a recent release is also on Homebrew: `brew install goose-lang`.
-
-`mise-en-place` (https://mise.jdx.dev/) can also be used to install Goose. First create file `mise.toml` with contents:
-
-```toml
-[tools]
-"github:aardappel/goose" = "latest"
-```
-
-and run `mise install` to install Goose and its dependencies.
-
-## Build and run
-
-You need CMake 3.27 or later, a C++20 compiler (MSVC, clang or gcc) and Python
-3 for the test and sample runners. TinyCC, which the in-process backend is
-built from, is part of the tree. The graphics, audio, ui and physics
-modules are separate packages
-([goose_gfx](https://github.com/aardappel/goose_gfx) and
-[goose_physics](https://github.com/aardappel/goose_physics);
-`docs/packages.md`). `-DGOOSE_BUILTIN_LIBS=all` fetches them with git
-at configure time, at the pinned tags, and compiles them into the compiler,
-so programs that use them run with nothing else installed. Without that
-option, only the core compiler is built, and the first time a program
-imports one of these packages, the package is built into `~/.goose`, which
-needs git, cmake and a C compiler.
-
-```bash
-git clone https://github.com/aardappel/goose
-cd goose
-cmake -B build -DCMAKE_BUILD_TYPE=Release -DGOOSE_BUILTIN_LIBS=all
-cmake --build build --config Release
-```
-
-`GOOSE_BUILTIN_LIBS` can also name some of the packages (`physics`, or
-`gfx`, which includes `audio` and `ui` too). On
-Linux, SDL needs the X11 or Wayland development packages
-([`third_party/SDL/docs/README-linux.md`](https://github.com/libsdl-org/SDL/blob/main/docs/README-linux.md));
-without them, the build skips the `gfx` module and prints the missing packages.
-
-To install the standalone compiler (configure without `GOOSE_BUILTIN_LIBS`):
-```bash
-cmake --install build --prefix /path/to/prefix --config Release
-```
-The core install uses CMake's `GNUInstallDirs`: `bin/goosy`,
-`lib/goose/tcclib` and `share/goose/stdlib` by default. These paths are
-resolved relative to the installed executable. Packagers may set
-`CMAKE_INSTALL_BINDIR`, `CMAKE_INSTALL_LIBDIR` and `CMAKE_INSTALL_DATADIR`.
-The existing `GOOSE_TCC_LIB_PATH` and `GOOSE_STDLIB_PATH` cache variables
-still control the configured fallbacks for builds and custom layouts.
-For a release with builtin packages use `scripts/package_release.py`,
-which also bundles their sources and link libraries.
-
-A tagged `git archive` already embeds its version string. For source trees
-without Git metadata or a substituted archive version, configure with
-`-DGOOSE_VERSION=v2026.6` (using the version being packaged).
-
-The runner scripts prefer `build/Release`, then `build/RelWithDebInfo`, then
-`build`, then `build/Debug`. Pass `--exe` to select a specific compiler; use an
-explicit Debug executable when testing with compiler assertions enabled.
-The compiler is `build/goosy` (`build/Release/goosy.exe` with the Visual Studio
-generator), and it finds the standard library in the source tree it was built
-from. On Windows 10 version 1903 and later, its embedded manifest selects a
-UTF-8 process code page so compiler paths do not depend on the system locale.
-Earlier Windows versions retain their legacy code page. Generated native
-executables retain their own process settings.
-
-Run a program directly from source, in-process, with no C compiler and no
-build step (`goose run` is the explicit form of the same command):
-
-```bash
-build/goosy samples/01_tour.goose
-```
-
-Or build an executable, which is written beside the source. The compiler
-finds a C compiler on the machine (`goose toolchain` shows which one) and
-links the generated C with the runtime and any native modules the program
-uses, including graphics. Programs that use threads must be built this way,
-since TinyCC cannot place thread-local storage.
-
-```bash
-build/goosy build samples/01_tour.goose && samples/01_tour
-build/goosy build samples/27_gfx_cube.goose && samples/27_gfx_cube
-```
-
-`goose check` only typechecks. `--debug` turns on the overflow, range and
-tag checks, each of which names its source line when it fails, and
-`--bce-lines` reports the bounds checks that remain on each line. Every
-resizable value lives on a data stack of 2 GB of reserved address space,
-committed as it is used, and `--stack-reserve 16G` changes that size.
-[The command line](docs/command_line.md) describes every command and
-option, including how to emit C for a build system or your own C host
-(`goose -o tour.c tour.goose`).
-
-If your program includes custom C files, list them in a sidecar file next to
-the source, `foo.build` beside `foo.goose`: `c_sources = ["impl.c"];`. Both
-`goose run` and `goose build` compile that C so an `extern fn` can call it. To
-use a library, write `import name from "source";` in the root file. The
-source is a directory (`"./lib"`), or a git repository at a tag or commit
-(`"owner/repo@v1"` on GitHub, `"host/owner/repo@ref"`), which is fetched
-into `~/.goose` and built there once per C compiler
-([packages](docs/packages.md)).
-
-A program using `audio` plays procedural mono/stereo PCM through SDL3 without
-opening a graphics window. See the [audio reference](docs/stdlib.md#audio).
-
-The test suite and the samples run on Windows, macOS and Linux:
-
-```bash
-python test/run_tests.py
-python samples/run_samples.py
-```
-
-The [VS Code extension](vscode/README.md) provides syntax highlighting, the
-compiler's language server (`goose lsp`: errors as you type, hover, go to
-definition, completion, rename, symbols) and one-key runs through the JIT:
-
-```bash
-code --install-extension vscode/goose-language.vsix
-```
-
-Other editors can run `goose lsp` themselves; [editors](docs/editors.md)
-has the configuration for Neovim, Helix and Emacs.
-
-## Documentation
-
-* [Documentation index](docs/index.md): the map of everything below, and
-  the root of the documentation site built from these files
-  ([how](docs/site/README.md)).
-* [Tutorial](docs/tutorial.md): an introduction by example. Start here.
-* [Language reference](docs/reference.md): every language feature organized by
-  topic, with a compiling example for each.
-* [Language specification](docs/goose_spec.md): the exact rules, when you want
-  to know why something did not compile.
-* [Samples](samples/README.md): thirty-one complete programs in reading
-  order, from a language tour and JSON parser to a threaded Mandelbrot, a
-  pool-based file tree, a GPU spinning cube, a 3D physics stress test, and a
-  Nuklear to-do app.
-* [Standard library](docs/stdlib.md): twenty-one modules, all written in readable
-  Goose under `stdlib/`. They include `gfx` for graphics on SDL3's GPU API ([how
-  it is built](https://github.com/aardappel/goose_gfx/blob/main/docs/gfx.md))
-  and `physics` for rigid body physics on Box3D ([how it is
-  built](https://github.com/aardappel/goose_physics/blob/main/docs/physics.md)).
-  The `ui` module provides fonts, [text rendering and game
-  HUDs](docs/stdlib.md#text-rendering-and-game-huds). It also provides windows
-  and widgets on Nuklear, drawn through gfx ([how it is
-  built](https://github.com/aardappel/goose_gfx/blob/main/docs/ui.md)).
-* [The command line](docs/command_line.md): every command and option of
-  `goose`, from running and building to writing the C yourself, the
-  formatter and the language server.
-* [Building programs and using packages](docs/packages.md): libraries from
-  git repositories or directories, adding custom C code, and writing your own
-  package.
-* [Benchmarks](bench/summary.md): the numbers, with the
-  [full results](bench/results.md) and the [design](bench/design.md) behind them.
-* [Implementation notes](docs/implementation.md): how the compiler works, pass
-  by pass, and [how it is tested](docs/testing.md).
-
-## Status
-
-Goose is new. What exists today is a whole-program compiler of about thirty
-thousand lines of C++, the specification, the standard library, the samples,
-and a test suite that CI runs on Windows, macOS and Linux with an extra
-sanitizer job. These are deliberately out of scope for now: moves for
-resizable values, more than one resizable per struct, labeled `break`,
-namespace privacy, and more OS/library access. Open items are tracked in the
-[specification's Appendix B](docs/goose_spec.md#appendix-b-todo--open-items).
+| AST declarations, clauses, refinement metadata | `src/ast.h` |
+| Parser (contextual `cap`/`uses`/`provide`/`where`) | `src/parser.h` |
+| Declaration validation and refinement alias chains | `src/resolve.h` |
+| Refinement predicate validation/evaluator | `src/goosy.h` |
+| Refinement checks at value-fit sites | `src/typecheck_exprs.h` |
+| Capability checking and `provide` redirection | `src/typecheck_calls.h` |
+| Dump/roundtrip and traversal stubs | `src/dump.h`, `src/clone.h`, `src/optimize.h`, `src/codegen_nodes.h`, `src/typecheck_nodes.h` |
+| Header wiring | `src/main.cpp` |
+
+Generated C for capability and refinement programs contains no capability
+tables, handler frames, mocks, refinement checks, or other runtime support.
+Function signatures and data layout are unchanged from Goose.
+
+## Upstream sync
+
+See [`docs/goosy-sync.md`](docs/goosy-sync.md). The fork baseline is
+Goose commit `7c8d016b` tagged `sync/goose-2026-12-30`; syncs use merge commits
+from `upstream` and preserve the Goosy front-end hooks listed there.
 
 ## License
 
-Goose is licensed under the [Apache License, Version 2.0](LICENSE). Goosy's
-original additions (compile-time capability/refinement extensions, their tests,
-and documentation) are released under the MIT No Anthropic License (MITNA) in
-[LICENSE-MITNA](LICENSE-MITNA); the Goosy workspace overview at the parent
-directory carries the same MITNA text in its `LICENSE`. Retain the Apache
-License 2.0 notice for Goose-derived source files when redistributing this
-checkout.
+Goosy's original additions — its compiler extensions, documentation, tests,
+samples, and comparison fixtures in this fork — are released under the
+**MIT No Anthropic License (MITNA)** in [`LICENSE-MITNA`](LICENSE-MITNA). In
+addition to the standard MIT permissions, MITNA does not grant rights to
+Anthropic PBC or its affiliates/successors to use, copy, modify, train on,
+evaluate, or exploit the software or derivative works.
 
-## Authors
+Goosy is a fork of Goose, which is licensed under the Apache License 2.0.
+The upstream Goose source and files derived from it remain under Apache
+License 2.0, as stated in [`LICENSE`](LICENSE); the MITNA text is kept in
+[`LICENSE-MITNA`](LICENSE-MITNA) for Goosy-original work. Retain both notices
+and comply with Apache-2.0 when redistributing this checkout. The MITNA
+condition applies to Goosy-original work and does not purport to add
+restrictions to upstream Goose code.
 
-**Simon Zheng**: Goosy author and maintainer — compile-time capabilities and
-`uses` contracts, scalar refinement types, static capability provisioning,
-explicit capability handles, tests, samples, documentation, and the Blood
-comparison suites.
+The Blood 0.0.27 example probes and Goosy adaptations under
+`test/blood-examples/` and `samples/37_*` through `44_*` are
+derived from Blood's MIT-licensed examples (`Copyright (c) 2026 Anomaly`) and
+retain that attribution; the full Blood MIT notice is preserved in
+[`test/blood-examples/LICENSE-BLOOD-MIT.txt`](test/blood-examples/LICENSE-BLOOD-MIT.txt).
+Goosy's original adaptation and documentation work is also released under
+MITNA. See the header comment in each probe and
+[`test/blood-examples/README.md`](test/blood-examples/README.md).
 
-**Wouter van Oortmerssen**: Language Design, Compiler Design, Coding standards.
-[home](https://strlen.com/) page, [twitter](https://x.com/wvo).
+## Author
 
-**Claude Fable**: Compiler implementation, Benchmarking, Sample & Doc writing.
+**Simon Zheng** is the author and maintainer of Goosy: the compile-time capability
+and scalar-refinement extensions, tests, samples, documentation, and Blood
+comparison work. Upstream Goose is authored by Wouter van Oortmerssen and
+contributors; see [upstream Goose](https://github.com/aardappel/goose).
 
-## History & Use of AI
+## Credits
 
-This repo was produced almost entirely with AI, from a human language design.
-I had designed Goose several years ago, and had started to implement it,
-but running a game startup (which is built on another programming language of mine,
-[Lobster](https://strlen.com/lobster/)) there was no time to finish it.
-Which was sad, because I knew Goose could do things other languages can't,
-and it should exist.
-
-I had not expected AI to help with this until Fable came out. I thought it
-might be capable enough to do a good job.
-I made it essentially clone the style and structure of my other recent compiler
-(Lobster), which is why if you look at the code, it looks rather similar to that.
-My initial design had left lots of things unspecified, and lots of back and forth
-with Fable made me decide on all of those, and it is now a better language for it.
-
-It is also an experiment in using AI to implement a new language, rather than
-reproduce an existing one.
-
-You may wonder why I had it work in C++, if clearly I could have used any
-language, like Rust, or my own Lobster, or.. Goose itself (that may still happen).
-With Fable, it was my observation that it is almost equally capable in any
-language, and the strong guardrails of Rust or other languages are not as pressing
-as they once were.
-Since the compiler emits C, you likely already need to have a C/C++ compiler around,
-so sticking inside one ecosystem would seem to simplify deployment and adoption.
-I've also integrated libtcc and who knows what other C libraries in the future.
-And, like I said, to have the compiler code mimic my existing Lobster compiler seemed
-fun, at least I can read it like it is my own.
+Goose was created by Wouter van Oortmerssen and its upstream contributors.
+Blood is created by `jkindrix` and its contributors; its effect-row and handler
+tests in `jkindrix/blood 0.2.0` served as the reference for Goosy's capability
+comparison. The separately installed `anomalyco/blood` 0.0.27 examples and
+their MIT-licensed service/layer patterns served as the reference for samples
+37-44 and `test/blood-examples/`.
