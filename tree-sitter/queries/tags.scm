@@ -10,6 +10,9 @@
 (enum_declaration name: (scoped_identifier name: (identifier) @name)) @definition.enum
 (type_alias_declaration name: (identifier) @name) @definition.type
 (type_alias_declaration name: (scoped_identifier name: (identifier) @name)) @definition.type
+(capability_declaration name: (identifier) @name) @definition.type
+(capability_declaration name: (scoped_identifier name: (identifier) @name)) @definition.type
+(capability_operation name: (identifier) @name) @definition.function
 (enum_variant name: (identifier) @name) @definition.constant
 (field_declaration name: (identifier) @name) @definition.field
 

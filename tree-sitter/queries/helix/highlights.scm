@@ -39,6 +39,18 @@
 (enum_declaration name: (scoped_identifier name: (identifier) @type))
 (type_alias_declaration name: (identifier) @type)
 (type_alias_declaration name: (scoped_identifier name: (identifier) @type))
+(capability_declaration name: (identifier) @type)
+(capability_declaration name: (scoped_identifier name: (identifier) @type))
+(capability_operation name: (identifier) @function)
+(capability_parameter name: (identifier) @variable.parameter)
+(capability_bundle (identifier) @type)
+(capability_bundle (scoped_identifier name: (identifier) @type))
+(uses_clause (identifier) @type)
+(uses_clause (scoped_identifier name: (identifier) @type))
+(provide_binding capability: (identifier) @type)
+(provide_binding capability: (scoped_identifier name: (identifier) @type))
+(provide_binding implementation: (identifier) @namespace)
+(provide_binding implementation: (scoped_identifier name: (identifier) @namespace))
 (type_parameter name: (identifier) @type)
 (integer_parameter name: (identifier) @constant)
 (named_type name: (identifier) @type)
@@ -103,6 +115,16 @@
   "in"
   "upto"
 ] @keyword
+
+; Goosy's contract keywords. They are contextual in the compiler, but this
+; grammar produces dedicated nodes/tokens for them, so they highlight here.
+[
+  "cap"
+  "where"
+] @keyword
+
+"uses" @keyword
+"provide" @keyword
 
 "as" @keyword.operator
 

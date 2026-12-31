@@ -1,0 +1,234 @@
+========================================
+Goosy capabilities, bundles and interfaces
+========================================
+
+cap Clock;
+cap Fs;
+cap Io = { Clock, Fs };
+cap Pure = {};
+cap Network {
+    fn connect(port: Port) -> Port;
+    fn write(data: u8[:]) -> bool;
+    fn pair() -> (u64, bool);
+}
+fn Clock::now() -> u64 uses { Clock } { return 100; }
+fn pure() -> u64 provide { Clock = MockClock, Fs = MockFs } {
+    return Clock::now();
+}
+
+---
+
+(source_file
+  (capability_declaration
+    (identifier))
+  (capability_declaration
+    (identifier))
+  (capability_declaration
+    (identifier)
+    (capability_bundle
+      (identifier)
+      (identifier)))
+  (capability_declaration
+    (identifier)
+    (capability_bundle))
+  (capability_declaration
+    (identifier)
+    (capability_interface
+      (capability_operation
+        (identifier)
+        (capability_parameters
+          (capability_parameter
+            (identifier)
+            (named_type
+              (identifier))))
+        (named_type
+          (identifier)))
+      (capability_operation
+        (identifier)
+        (capability_parameters
+          (capability_parameter
+            (identifier)
+            (slice_type
+              (primitive_type))))
+        (primitive_type))
+      (capability_operation
+        (identifier)
+        (capability_parameters)
+        (primitive_type)
+        (primitive_type))))
+  (function_declaration
+    (scoped_identifier
+      (identifier)
+      (identifier))
+    (parameters)
+    (primitive_type)
+    (uses_clause
+      (identifier))
+    (block
+      (expression_statement
+        (return_expression
+          (int_literal)))))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (primitive_type)
+    (provide_clause
+      (provide_bindings
+        (provide_binding
+          (identifier)
+          (identifier))
+        (provide_binding
+          (identifier)
+          (identifier))))
+    (block
+      (expression_statement
+        (return_expression
+          (call_expression
+            (scoped_identifier
+              (identifier)
+              (identifier))
+            (argument_list)))))))
+
+========================================
+Goosy scalar refinements
+========================================
+
+type Month = u8 where self >= 1 && self <= 12;
+type SmallMonth = Month where self <= 6;
+type Ratio = f64 where self >= 0.0 && self <= 1.0;
+type Flag = bool where self;
+
+---
+
+(source_file
+  (type_alias_declaration
+    (identifier)
+    (primitive_type)
+    (binary_expression
+      (binary_expression
+        (self)
+        (int_literal))
+      (binary_expression
+        (self)
+        (int_literal))))
+  (type_alias_declaration
+    (identifier)
+    (named_type
+      (identifier))
+    (binary_expression
+      (self)
+      (int_literal)))
+  (type_alias_declaration
+    (identifier)
+    (primitive_type)
+    (binary_expression
+      (binary_expression
+        (self)
+        (float_literal))
+      (binary_expression
+        (self)
+        (float_literal))))
+  (type_alias_declaration
+    (identifier)
+    (primitive_type)
+    (self)))
+
+========================================
+Goosy local provide and contextual names
+========================================
+
+fn main() uses { Clock } {
+    let cap = 1;
+    let uses = 2;
+    var provide = 3;
+    let where = 4;
+    provide = 5;
+    provide { Clock = MockClock } {
+        print(Clock::now());
+    }
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (uses_clause
+      (identifier))
+    (block
+      (variable_declaration
+        (identifier)
+        (int_literal))
+      (variable_declaration
+        (identifier)
+        (int_literal))
+      (variable_declaration
+        (identifier)
+        (int_literal))
+      (variable_declaration
+        (identifier)
+        (int_literal))
+      (assignment_statement
+        (identifier)
+        (int_literal))
+      (provide_statement
+        (provide_bindings
+          (provide_binding
+            (identifier)
+            (identifier)))
+        (block
+          (expression_statement
+            (call_expression
+              (identifier)
+              (argument_list
+                (call_expression
+                  (scoped_identifier
+                    (identifier)
+                    (identifier))
+                  (argument_list))))))))))
+
+========================================
+Goosy function type uses and contextual bounds
+========================================
+
+fn apply<F: fn() -> u64 uses { Clock }>() -> u64 uses { F } { return F(); }
+fn read(f: fn() uses { Clock }) -> u64 { return f(); }
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (type_parameters
+      (type_parameter
+        (identifier)
+        (function_type
+          (primitive_type)
+          (uses_clause
+            (identifier)))))
+    (parameters)
+    (primitive_type)
+    (uses_clause
+      (identifier))
+    (block
+      (expression_statement
+        (return_expression
+          (call_expression
+            (identifier)
+            (argument_list))))))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (function_type
+          (uses_clause
+            (identifier)))))
+    (primitive_type)
+    (block
+      (expression_statement
+        (return_expression
+          (call_expression
+            (identifier)
+            (argument_list)))))))
