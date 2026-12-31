@@ -121,6 +121,7 @@ run as part of the test suite.
 | [45_goosy_context_contracts](45_goosy_context_contracts.goose) | M5 contextual contracts: a generic function bound with a capability upper bound, effect-polymorphic `uses { F }`, and a capability interface whose refined parameter/return contract survives default and provided implementations. |
 | [46_goosy_capability_patterns](46_goosy_capability_patterns.goose) | M6–M10 realizations on the curated feature set: capability-bundle union/subset, read-only projection via an ordinary capability interface, local provider replacement, UFCS capability-restricted extension, and claims-based capability audit. |
 | [47_goosy_capkit_trace](47_goosy_capkit_trace.goose) | Library-level capability support from the ordinary `packages/capkit` package: runtime provenance trace for mock implementations, deterministic test clock, local `provide` and nested-function binding. Compile-time capability contracts still do the authority checking. |
+| [48_goosy_capkit_mocks](48_goosy_capkit_mocks.goose) | A single MockBundle implementation namespace for a build-variant capability bundle (Test/Prod), with overloaded operations, capkit Fs/Env/Stdio mocks and runtime provenance events. |
 
 ## Blood 0.0.27 example adaptations
 

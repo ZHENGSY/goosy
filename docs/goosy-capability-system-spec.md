@@ -243,20 +243,30 @@ Two opt-in package/library pieces implement part of these goals outside the
 language core:
 
 - **`packages/capkit/` (ordinary Goose package):** fixed-capacity runtime
-  capability/effect trace (`record`, `reset_audit`, `count`, `report`) and a
+  capability/effect trace (`record`, `reset_audit`, `count`, `report`),
   deterministic test clock (`set_test_clock`, `advance_test_clock`,
-  `test_clock_now`). Mock capability implementations can call
-  `capkit::record("Clock", "now", "MockClock")` to produce runtime provenance
-  in addition to the compile-time `--claims` audit. Demonstrated by
-  `samples/47_goosy_capkit_trace.goose`. This is library state, not a
-  language runtime feature; no capability dictionary or dispatch is added.
+  `test_clock_now`), Fs mock state (`fs_write/fs_read/fs_writes`), Env mock
+  state (`env_set/env_get/env_sets/env_gets`) and Stdio capture
+  (`stdio_write/stdio_count/stdio_output`). Mock capability implementations
+  call `capkit::record(...)` for runtime provenance in addition to the
+  compile-time `--claims` audit. Demonstrated by
+  `samples/47_goosy_capkit_trace.goose` and
+  `samples/48_goosy_capkit_mocks.goose` (one `MockBundle` implementing a
+  build-variant capability bundle with overloaded `write` operations).
 - **`tools/capaudit.py` (external Python library/CLI):** normalized
-  capability-surface snapshot and diff over `goosy check --claims-json`.
-  `snapshot` emits stable per-function `uses`, optional `usesDeclared`,
-  `provides`, `capabilityCalls`, and `capabilityRedirects`; `diff` reports
-  added/removed functions and capability changes even when the program still
-  compiles. This is the initial Capability Audit Baseline prototype without a
-  new `goosy` subcommand.
+  capability-surface snapshot/diff, `graph` (text/JSON/DOT), `unused`
+  conservative warnings, `explain` provenance paths, and `interface-hash`
+  over `goosy check --claims-json`. The claims report now includes a
+  capabilities catalog (kind, flattened bundle members, interface operation
+  signatures/refinements), so interface hashes are computed from normalized
+  semantic data. `diff` compares functions, modules, capability surface and
+  interface hashes even when the program still compiles. This is the
+  Capability Audit Baseline + M6/M7/M10 tooling prototype without a new
+  `goosy` subcommand.
+- **`tools/cap_props.py` (property/composition test runner):** generates
+  temporary programs and checks monotonicity/availability, lexical provision
+  boundary, bundle normalization equivalence, generic forwarding for pure and
+  effectful handles, and erasure equivalence.
 
 ### M6 — Capability Graph and Provenance
 
@@ -384,9 +394,30 @@ Current approximations are explicit capability bundles and effect parameters
 proven.
 
 Candidate **Capability Alias** (`cap Clock = SystemClock`) is deliberately not
-added: reuse existing namespace/import naming or an ordinary forwarding
-interface until repeated real projects justify sugar. Candidate **Capability
-Audit Baseline** is realized by `tools/capaudit.py` over stable claims JSON.
+added as syntax; the forwarding-interface pattern is demonstrated by
+`test/typing/goosy_capability_alias.goose` (`SystemClock` -> `Clock`), and
+existing namespace/import naming can be reused. Candidate **Capability Audit
+Baseline** is realized by `tools/capaudit.py` over stable claims JSON,
+including `graph`, `explain`, `unused`, and `interface-hash`.
+
+Build-variant sets use explicit bundles (`cap Test = { ... }; cap Prod =
+{ Test };`) as shown by `samples/48_goosy_capkit_mocks.goose`, not a new
+conditional capability type language. Interface evolution compatibility is a
+checklist checked by the compiler against declared interface signatures and
+refinement contracts; `interface-hash` lets external tools detect ABI/interface
+changes between versions:
+
+| Interface change | Effect on existing providers |
+|---|---|
+| Add operation with default implementation | Compatible unless provider is expected to satisfy it; compiler conformance checks target |
+| Add operation without default implementation | Existing `provide` targets must add a compatible operation |
+| Change parameter/return type | Must re-check; mismatch is rejected with expected/found detail |
+| Tighten parameter refinement contract | Caller/precondition contract changes; implementation must match contract |
+| Tighten return refinement contract | Implementation must provide stronger matching contract |
+| Loosen return refinement | Existing callers may lose guarantee; re-check callers |
+
+Only clearly decidable compatibility is checked; refinement implication/SMT is
+not introduced.
 
 Type-local extensions are ordinary UFCS functions with explicit `uses`:
 

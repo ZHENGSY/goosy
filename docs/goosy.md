@@ -430,8 +430,15 @@ replacement for `requires`/`ensures` or `abortfree`.
 The report distinguishes **Source Declaration** (`uses decl` in text /
 `usesDeclared` in JSON when bundle expansion changes the spelling),
 **Expanded Requirement** (`uses`), and **Resolved Target** (`provide` and
-`capabilityRedirects`). The external library/CLI `tools/capaudit.py` provides
-snapshot/diff over this JSON for capability-boundary audit baselines.
+`capabilityRedirects`). When capabilities exist, `--claims-json` also includes
+a `capabilities` catalog (kind, normalized bundle members, interface operation
+signatures and refinement contracts).
+
+External library/CLI `tools/capaudit.py` provides snapshot/diff, graph
+(text/JSON/DOT), unused-capability warnings, function capability explanation
+with provenance paths, and stable interface hashes over this JSON.
+`tools/cap_props.py` runs composition/property checks (monotonicity, scope
+boundary, bundle normalization, generic forwarding, erasure equivalence).
 
 ### Deliberate limits
 
@@ -600,8 +607,12 @@ research synthesis and M6–M10 plan.
 - `samples/46_goosy_capability_patterns.goose` — M6–M10 realization patterns.
 - `samples/47_goosy_capkit_trace.goose` — package-level `capkit` runtime
   capability trace/mock clock example.
+- `samples/48_goosy_capkit_mocks.goose` — package-level Fs/Env/Stdio mocks,
+  build-variant capability bundle, overloaded provider, and provenance trace.
+- `test/typing/goosy_capability_alias.goose` — capability alias via ordinary
+  forwarding interface.
 - `packages/capkit/` — ordinary Goose package for library-level capability
-  tracing and deterministic mocks.
+  tracing, Fs/Env/Stdio mocks and deterministic clock.
 - `tools/capaudit.py` — external claims-JSON capability surface snapshot/diff
   library and CLI (audit baseline prototype).
 - `test/errors_tc/goosy_*.goose` — typecheck-phase capability, provision, and

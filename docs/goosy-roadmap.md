@@ -269,10 +269,18 @@ Validation completed with the M5 fixtures and combination tests:
    - capability-bundle flattening/normalization and cycles;
    - refinement trust boundary for non-constant runtime returns.
 4. Library/tool realizations that do not need language features:
-   - `packages/capkit/` — ordinary Goose package for runtime capability trace
-     and deterministic mocks (`samples/47_goosy_capkit_trace.goose`);
-   - `tools/capaudit.py` — claims-JSON capability surface snapshot/diff
-     (Capability Audit Baseline prototype).
+   - `packages/capkit/` — ordinary Goose package for runtime capability trace,
+     deterministic clock, and Fs/Env/Stdio mocks
+     (`samples/47_goosy_capkit_trace.goose`,
+     `samples/48_goosy_capkit_mocks.goose`);
+   - `tools/capaudit.py` — claims-JSON capability surface snapshot/diff,
+     graph (text/JSON/DOT), unused warnings, explain provenance and
+     interface-hash;
+   - `tools/cap_props.py` — monotonicity, scope isolation, bundle
+     normalization, generic forwarding and erasure-equivalence property
+     checks;
+   - capability alias forwarding pattern (`goosy_capability_alias.goose`) and
+     explicit build-variant bundles (`Test`/`Prod`) in sample 48.
 5. If further composition cases fail, fix only the minimal missing semantics
    demonstrated by the failing case; do not pre-emptively add a subsystem.
 

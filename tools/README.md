@@ -14,10 +14,35 @@ cd goosy
 python3 tools/capaudit.py snapshot after.json --out surface.json
 python3 tools/capaudit.py diff before.json after.json
 python3 tools/capaudit.py diff before.json after.json --json
+python3 tools/capaudit.py graph after.json
+python3 tools/capaudit.py graph after.json --dot
+python3 tools/capaudit.py unused after.json
+python3 tools/capaudit.py explain after.json wider
+python3 tools/capaudit.py interface-hash after.json
 ```
 
-The snapshot normalizes each function's expanded `uses`, `provides`,
-`capabilityCalls`, and `capabilityRedirects`. `diff` reports added/removed
-functions and added/removed capability entries, which makes capability-boundary
-changes visible even when the program still compiles. It is intentionally an
+Capabilities in the claims JSON (from `cap` declarations, interfaces, bundles
+and refinement contracts) also carry stable `interface-hash` values so
+external tools can detect interface evolution.
+
+`snapshot` normalizes each function/module capability surface (`uses`,
+optional `usesDeclared`, `provides`, `capabilityCalls`,
+`capabilityRedirects`) and includes capability declarations. `diff` reports
+added/removed functions, module surfaces, capability entries, and interface
+hashes. `graph` emits function/capability/implementation dependency edges
+(text, JSON, or Graphviz DOT); `unused` reports declared capabilities with no
+direct call/redirect (conservative warnings); `explain` shows declared vs
+expanded uses, calls, redirects, and a provenance path. This is an
 external/library-level prototype, not a new `goosy` subcommand.
+
+## `cap_props.py`
+
+Property/composition test runner using only the existing compiler and Goosy
+syntax: monotonicity/availability, lexical provision boundary, bundle
+normalization equivalence, generic forwarding (pure and effectful), and
+erasure equivalence. Run with:
+
+```bash
+cd goosy
+python3 tools/cap_props.py --exe build/goosy
+```

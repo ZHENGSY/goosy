@@ -903,7 +903,54 @@ struct Claims {
         auto t = Sum(listed);
         s += "\n],\n\"globals\": {";
         checks(globals);
-        Append(s, "},\n\"totals\": {\"functions\": ", t.fns, ", \"cannotAbort\": ", t.noabort,
+        s += "}";
+        if (!ast.capdecls.empty()) {
+            auto capTypeText = [](TypeExpr *ty) {
+                string x;
+                if (ty) {
+                    ty->Dump(x);
+                    if (auto al = ty->refine; al) Append(x, " where ", al->qname);
+                }
+                return x;
+            };
+            s += ",\n\"capabilities\": [";
+            for (size_t ci = 0; ci < ast.capdecls.size(); ci++) {
+                auto c = ast.capdecls[ci];
+                if (ci) s += ", ";
+                s += "{\"name\": ";
+                JsonQuote(s, c->qname);
+                s += ", \"kind\": ";
+                JsonQuote(s, c->is_bundle ? "bundle" : c->is_interface ? "interface" : "capability");
+                s += ", \"members\": [";
+                for (size_t mi = 0; mi < c->members.size(); mi++) {
+                    if (mi) s += ", ";
+                    JsonQuote(s, c->members[mi].name);
+                }
+                s += "], \"operations\": [";
+                for (size_t oi = 0; oi < c->ops.size(); oi++) {
+                    auto &op = c->ops[oi];
+                    if (oi) s += ", ";
+                    s += "{\"name\": ";
+                    JsonQuote(s, op.name);
+                    s += ", \"params\": [";
+                    for (size_t pi = 0; pi < op.params.size(); pi++) {
+                        if (pi) s += ", ";
+                        JsonQuote(s, capTypeText(op.params[pi].type));
+                    }
+                    s += "], \"hasRets\": ";
+                    s += op.has_rets ? "true" : "false";
+                    s += ", \"rets\": [";
+                    for (size_t ri = 0; ri < op.rets.size(); ri++) {
+                        if (ri) s += ", ";
+                        JsonQuote(s, capTypeText(op.rets[ri]));
+                    }
+                    s += "]}";
+                }
+                s += "]}";
+            }
+            s += "]";
+        }
+        Append(s, ",\n\"totals\": {\"functions\": ", t.fns, ", \"cannotAbort\": ", t.noabort,
                ", \"couldBeCheckfree\": ", t.checkfree,
                ", \"couldBeAbortfree\": ", t.abortfree, ", \"loops\": ", t.loops,
                ", \"independentLoops\": ", t.independent, ", \"checks\": {");
