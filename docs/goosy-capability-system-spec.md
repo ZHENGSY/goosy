@@ -162,6 +162,154 @@ derive diagnostics from existing call data when a concrete need appears.
 - Every new feature keeps compile-time metadata erasure: no runtime dictionary,
   vtable, dispatch table, handler frame, or ABI change.
 
+## 4.1 Realizing M6–M10 on the current curated feature set
+
+Even though M6–M10 are no longer scheduled as separate language-feature
+projects, their goals remain important. The curated feature set
+(`cap` / `uses` / `provide` + interfaces + effect sets + contextual bounds)
+already provides a realization path for each. The runnable example is
+`samples/46_goosy_capability_patterns.goose`.
+
+### M6 — Capability Graph and Provenance
+
+**Method:** compiler-internal analysis, not new syntax.
+
+The compiler already records `uses`, `provide`, capability calls and
+redirection sites (`CapAuditCall`, `CapAuditRedirect`), and the existing
+`--claims` / `--claims-json` report exposes them per function. A graph can be
+derived from those records plus the resolved call graph without adding any
+Goosy keyword or runtime object.
+
+Practical examples on the current feature set:
+
+```bash
+./build/goosy check --claims samples/46_goosy_capability_patterns.goose
+./build/goosy check --claims-json samples/46_goosy_capability_patterns.goose
+```
+
+The text report shows `uses`, `cap call ... at file:line`, and `cap op ...`
+lines; JSON carries `uses`, `provides`, `capabilityCalls`, and
+`capabilityRedirects`. `wider uses { Full }` expands to `Clock, Fs, Ext`, and
+`cap call save requires Clock/Fs` is visible, which is exactly the raw data a
+future provenance chain or unused-capability warning needs. Missing-capability
+errors already carry the caller name and an exact repair suggestion; graph
+reachability can enrich that diagnostic later in the compiler without adding
+a language feature.
+
+### M7 — Capability Algebra and Projection
+
+**Method:** bundle expansion is syntax sugar; projection/adaptation is an
+ordinary capability interface forwarding to another capability.
+
+Union/alias/subset already work through named effect sets:
+
+```goose
+cap Clock;
+cap Fs;
+cap Io = { Clock, Fs };
+cap Ext;
+cap Full = { Io, Ext };        // nested union / alias
+
+fn save(v: u64) -> u64 uses { Io } { ... }
+fn wider() -> u64 uses { Full } { return save(1); } // Full ⊇ Io, accepted
+```
+
+Projection is expressed without a new `Fs[read]` operator: define a smaller
+interface and forward its operation to the full capability. Dependencies stay
+visible statically:
+
+```goose
+cap ReadOnlyFs { fn read(v: u64) -> u64; }
+fn ReadOnlyFs::read(v: u64) -> u64 uses { Fs } { return Fs::read(v); }
+fn use_ro(v: u64) -> u64 uses { ReadOnlyFs, Fs } { return ReadOnlyFs::read(v); }
+```
+
+A replacement provider can be provided locally:
+
+```goose
+provide { ReadOnlyFs = MemReadOnlyFs } {
+    let mock = ReadOnlyFs::read(5); // static redirect to MemReadOnlyFs::read
+}
+```
+
+Because `provide` is lexical static resolution, an adapter never creates a
+runtime wrapper: its generated code is a direct call to the forwarding
+function. Interface evolution compatibility is an ordinary compiler check
+against the declared interface signatures and refinement contracts (already
+implemented for missing/incompatible operations); no new compatibility syntax
+is required. If common algebra operations become repetitive, they can be
+added later as pure compile-time sugar, not as a new type-system kind.
+
+### M8 — Conservative Capability Inference
+
+**Method:** explicit public contracts plus compiler diagnostics; optional
+internal inference later.
+
+The current rule stays explicit at boundaries. Private/local helpers can be
+kept small and explicit, and `--claims` shows the effective `uses` of each
+function (`wider` above is reported as `uses Clock, Fs, Ext`, although the
+source says `Full`). A future compiler-internal suggestion/inference pass can
+propose missing `uses` from the same audit/call graph, while public functions
+continue to require explicit declarations:
+
+```goose
+fn private_read() -> u64 uses { Clock } { return Clock::now(); }
+fn public_read() -> u64 uses { Clock } { return private_read(); }
+```
+
+No inference syntax or implicit capability resolution is added; the current
+`uses { F }` + contextual bounds already handle the polymorphic wrapper case
+where repeating concrete capability lists would be most cumbersome.
+
+### M9 — Effect System research
+
+**Method:** keep the existing Goose observations separate from capability
+requirements; use `--claims` for runtime effects and `uses` for authority.
+
+```goose
+fn save(v: u64) -> u64 uses { Io } {
+    return Fs::write(v) + Clock::now();
+}
+```
+
+- `uses { Io }` says *which interfaces this function is allowed to call*
+  (capability requirement).
+- `goosy check --claims` separately reports *runtime effects* such as
+  `prints`, `uses thread queues`, `spawns or awaits threads`, `exits`, and
+  `calls C code`, plus abort/check claims.
+- `requires`/`ensures`/`abortfree` remain Goose's tools for value/abort
+  properties; refinements remain scalar domain constraints.
+
+Free effect-row variables and row polymorphism remain frozen until a separate
+semantics note can define Effect Row independently of Capability Requirement.
+Current approximations are explicit effect sets and effect parameters
+`uses { F }` with contextual bounds, both erased at compile time.
+
+### M10 — Language ergonomics
+
+**Method:** ordinary Goose features first; sugar only if repeated burden is
+proven.
+
+Type-local extensions are ordinary UFCS functions with explicit `uses`:
+
+```goose
+struct Reader { fd: u64 }
+fn twice(r: Reader) -> u64 uses { Fs } {
+    return Fs::read(r.fd) + Fs::read(r.fd);
+}
+fn main() uses { Io } {
+    let r = Reader { fd: 5 };
+    print(r.twice(), "\n"); // UFCS, with Fs checked through uses
+}
+```
+
+Build-variant capability sets are ordinary named bundles selected explicitly
+(`cap Prod = { ... }; cap Test = { ... };`) rather than a new conditional-type
+language; choosing a bundle/provider remains at the static boundary.
+Interface stability metadata is compiler/tooling data derived from normalized
+interface signatures and refinement contracts (no new syntax); the existing
+`--claims-json` audit is the first observable surface for it.
+
 ## 5. Verification properties
 
 From M5 onward, tests are organized around combination properties, not only

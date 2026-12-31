@@ -277,6 +277,24 @@ Every candidate feature must answer:
 A feature that only saves a few lines is rejected unless repetition has
 caused a significant practical burden.
 
+### How M6–M10 are realized on the current feature set
+
+M6–M10 remain valuable goals, but are realized through the curated core rather
+than separate language-feature projects. Concrete examples and commands are in
+[`goosy-capability-system-spec.md`](goosy-capability-system-spec.md#41-realizing-m6m10-on-the-current-curated-feature-set)
+and the runnable `samples/46_goosy_capability_patterns.goose`:
+
+- M6 graph/provenance: derive from existing `--claims-json` audit records and
+  resolved call graph; no new syntax/runtime.
+- M7 algebra/projection: bundle aliases/expansion and ordinary capability
+  interfaces forwarding to another capability (`ReadOnlyFs` example).
+- M8 inference: explicit public contracts + compiler diagnostics/suggestions;
+  optional internal inference later, no implicit resolution.
+- M9 effects: keep `uses` (authority) separate from `--claims` runtime
+  `effects` and Goose abort/value contracts; free rows frozen.
+- M10 ergonomics: ordinary UFCS functions with `uses`, explicit build-variant
+  bundles, compiler-derived interface metadata.
+
 ### Candidate classification (no committed new milestones)
 
 | Class | Items |
