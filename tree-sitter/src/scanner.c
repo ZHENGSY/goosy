@@ -82,8 +82,46 @@ static bool scan_provide(TSLexer* lexer, const bool* valid_symbols) {
     if (is_ident_char(lexer->lookahead))
         return false;
     lexer->mark_end(lexer);
-    while (iswspace(lexer->lookahead))
-        lexer->advance(lexer, false);
+    // The token is just `provide`; look past whitespace and comments only to
+    // decide whether it is the contextual keyword (the compiler's AtProvide
+    // tests the next token for `{`).
+    for (;;) {
+        if (iswspace(lexer->lookahead)) {
+            lexer->advance(lexer, false);
+            continue;
+        }
+        if (lexer->lookahead == '/') {
+            lexer->advance(lexer, false);
+            if (lexer->lookahead == '/') {
+                while (!lexer->eof(lexer) && lexer->lookahead != '\n')
+                    lexer->advance(lexer, false);
+                continue;
+            }
+            if (lexer->lookahead == '*') {
+                lexer->advance(lexer, false);
+                unsigned depth = 1;
+                while (depth > 0 && !lexer->eof(lexer)) {
+                    if (lexer->lookahead == '*') {
+                        lexer->advance(lexer, false);
+                        if (lexer->lookahead == '/') {
+                            lexer->advance(lexer, false);
+                            --depth;
+                        }
+                    } else if (lexer->lookahead == '/') {
+                        lexer->advance(lexer, false);
+                        if (lexer->lookahead == '*') {
+                            lexer->advance(lexer, false);
+                            ++depth;
+                        }
+                    } else {
+                        lexer->advance(lexer, false);
+                    }
+                }
+                continue;
+            }
+        }
+        break;
+    }
     if (lexer->lookahead != '{')
         return false;
     lexer->result_symbol = PROVIDE_KW;
