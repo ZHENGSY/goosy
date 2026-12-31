@@ -334,10 +334,12 @@ or refinement checks; function layout and calling convention remain Goose's.
 | Naming a scalar domain concept and rejecting bad constants | Goosy `type ... where` |
 | Validating runtime input, complex relations, or mutable data | Ordinary Goose code / `requires`; refinements are constants-only |
 
-What remains deliberately unimplemented: full effect polymorphism, runtime
-refinement checks, algebraic-effect handlers and continuations, and stateful
-layer lifecycles. Those either need runtime representation or a large type
-system expansion; Goosy adopts only the parts that can be statically erased.
+What remains deliberately unimplemented: free effect-row variables and
+effect-polymorphic function types independent of generic function values,
+runtime refinement checks, algebraic-effect handlers and continuations, and
+stateful layer lifecycles. Those either need runtime representation or a
+larger semantics/type-system expansion; Goosy adopts only the parts that can
+be statically erased.
 
 ## 8. Reproducing it
 
@@ -377,3 +379,64 @@ The direct benefits for users are: code review sees authority boundaries
 immediately; test substitution does not pollute signatures or rewrite global
 state; bad constants are rejected at compile time. And as for runtime cost,
 all of it stops in the compiler front end.
+
+## Update: what Goosy can now do that Goose 2026.6 cannot (or does less cleanly)
+
+The capability system has grown past the first showcase. The new pieces stay
+in the same erasable, front-end-only envelope, while making the boundary
+between Goosy and Goose 2026.6 sharper:
+
+- **Capability interfaces with explicit operation signatures.** Goose 2026.6
+  has `requires`/`ensures` and claims for value/abort properties, but no way to
+  declare an authority interface once and require every provider to expose
+  matching operations. Goosy now supports
+  `cap Clock { fn now() -> u64; }`, checks default and `provide` targets
+  against every operation even when uncalled, and reports missing or
+  incompatible operations at declaration time.
+- **Capability contract refinement.** Refined scalar aliases
+  (`type Port = u32 where ...`) are now part of interface operation
+  parameters and returns. An implementation using plain `u32` cannot silently
+  weaken a `Port` contract; calls through default/provided implementations keep
+  the compile-time refinement check. Goose's `requires`/`ensures` cannot attach
+  a reusable named scalar contract to every interface implementation this way.
+- **Local lexical `provide` and effect sets.** `provide { Clock = Mock } { ... }`
+  scopes a static redirection to a block and lets nested functions inherit it;
+  `cap Io = { Clock, Fs };` names reusable capability bundles, and
+  `provide { Io = MockIo }` binds a whole bundle to one namespace after
+  checking every member. Goose 2026.6 can only pass carefully threaded
+  function values or use runtime switches for the same substitution.
+- **Effect-polymorphic generic handles.** `uses { F }` expands per
+  instantiation to the capabilities of the function value bound to `F`:
+  `apply(MockClock::now)` can be called from a pure function while
+  `apply(SystemClock::now)` requires `Clock`. Goose's generic function values
+  carry types, not capability requirements.
+- **Contextual function bounds.** `F: fn() -> u64 uses { Clock }` puts a
+  capability upper bound on a generic function parameter; the bound is checked
+  at instantiation and rejects a handle using undeclared capabilities. Because
+  Goose function values are compile-time entities, this is the sound,
+  zero-runtime form of Scala-style contextual function types in Goose.
+- **Capability audit inside `--claims`.** Goosy extends the existing Goose
+  `--claims` / `--claims-json` report with `uses`, `provide`, capability calls
+  and redirects instead of creating a competing report. Goose 2026.6's
+  `effects` column reports runtime effects such as printing/threads/C calls; it
+  cannot answer which declared authority a function requires or which lexical
+  provider resolved a call.
+- **Refinement evaluation and diagnostics.** Immutable locals and constant
+  expressions propagate into refinement fit sites; conservative range and
+  boolean analyses reject clearly unsatisfiable predicates and warn on
+  redundant/tautological ones. Goose's contract prover works on
+  `requires`/`ensures` and array/abort facts, not reusable scalar domain
+  aliases checked at every fit site.
+
+None of these adds a heap, runtime dictionary, vtable, dispatch table, handler
+frame, ABI change, or runtime refinement trap. The boundary is explicit:
+Goosy is stronger at **static capability/context contracts and scalar domain
+contracts**, while Goose remains stronger for array bounds, length and abort
+proofs (`requires`/`ensures`, claims, `abortfree`/`checkfree`). Free effect-row
+variables, capability algebra/projection, graph provenance, and conservative
+inference are the next planned stages (M6–M9).
+
+See the bilingual tutorial
+([English](tutorial-capabilities-en.md), [中文](tutorial-capabilities-zh.md))
+and the capability-system synthesis
+[`goosy-capability-system-spec.md`](goosy-capability-system-spec.md).

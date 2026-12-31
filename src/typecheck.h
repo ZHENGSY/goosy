@@ -427,6 +427,9 @@ struct TypeCheck {
 
     vector<Frame> frames;
     vector<Scope> scopes;
+    // Goosy: active local `provide { Cap = Impl } { ... }` scopes, innermost
+    // last, consulted before function-level provides.
+    vector<CapProvide> localprovides;
 
     // The body of a par for or simd for being checked (§11.3), innermost
     // last. Its iterations run in any order on any thread of the program,
@@ -1300,8 +1303,14 @@ struct TypeCheck {
             case TY_CONSTARG: return a->constarg == b->constarg;
             case TY_BOOL: case TY_VOID: return true;
             case TY_FN:
-                return a->fn->has_sig == b->fn->has_sig &&
-                       TypeArgsEq(a->fn->args, b->fn->args) && TypeArgsEq(a->fn->rets, b->fn->rets);
+                if (a->fn->has_sig != b->fn->has_sig ||
+                    !TypeArgsEq(a->fn->args, b->fn->args) ||
+                    !TypeArgsEq(a->fn->rets, b->fn->rets) ||
+                    a->fn->caps.size() != b->fn->caps.size())
+                    return false;
+                for (size_t i = 0; i < a->fn->caps.size(); i++)
+                    if (a->fn->caps[i].name != b->fn->caps[i].name) return false;
+                return true;
             case TY_STRUCT: {
                 if (a->struc->st != b->struc->st) return false;
                 return TypeArgsEq(a->struc->args, b->struc->args);

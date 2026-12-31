@@ -136,6 +136,198 @@ inline void ResolveGoosyDecls(Ast &ast, vector<Diagnostic> &errors) {
                                              " predicate accepts every value of its base scalar type"));
         }
     }
+    // Resolve named effect sets (`cap Io = { Clock, Fs };`) before expanding
+    // them in function uses/provide clauses.
+    map<string_view, SCap *> cap_by_qname;
+    for (auto c : ast.capdecls) cap_by_qname[c->qname] = c;
+    map<SCap *, int> capstate;
+    function<bool(SCap *)> resolveCap = [&](SCap *c) -> bool {
+        auto &st = capstate[c];
+        if (st == 2) return true;
+        if (st == 1) {
+            ReportAt(c->line, cat("effect set ", c->qname, " contains a cycle"));
+            st = 2;
+            return false;
+        }
+        st = 1;
+        bool ok = true;
+        vector<CapUse> kept;
+        set<string_view> seen;
+        for (auto &m : c->members) {
+            auto target = ast.LookupCap(m.name, c->ns);
+            if (!target) {
+                ReportAt(m.line, cat("unknown capability in effect set ", c->qname, ": ",
+                                     m.name, GoosyCapSuggestion(ast, m.name)));
+                ok = false;
+                continue;
+            }
+            if (!seen.insert(target->qname).second) {
+                ReportAt(m.line, cat("capability ", target->qname,
+                                     " is listed twice in effect set ", c->qname));
+                ok = false;
+                continue;
+            }
+            if (!resolveCap(target)) {
+                ok = false;
+                continue;
+            }
+            kept.push_back({ target->qname, m.line, false });
+        }
+        c->members = std::move(kept);
+        st = 2;
+        return ok;
+    };
+    for (auto c : ast.capdecls)
+        if (c->is_bundle) resolveCap(c);
+
+    auto TypeText = [](TypeExpr *t) {
+        string s;
+        if (t) {
+            t->Dump(s);
+            // Refinement aliases are part of an interface contract. Comparing
+            // only the base scalar would let an unrefined implementation
+            // silently weaken a capability operation's precondition or
+            // postcondition.
+            if (auto al = t->refine; al) Append(s, " where ", al->qname);
+        }
+        return s;
+    };
+    auto SigMatches = [&](SFunction *op, SFunction *impl) {
+        if (op->params.size() != impl->params.size()) return false;
+        if (op->has_rets != impl->has_rets || op->rets.size() != impl->rets.size()) return false;
+        if (!op->generics.empty() || !impl->generics.empty()) return true;
+        for (size_t i = 0; i < op->params.size(); i++)
+            if (op->params[i].type && impl->params[i].type &&
+                TypeText(op->params[i].type) != TypeText(impl->params[i].type))
+                return false;
+        for (size_t i = 0; i < op->rets.size(); i++)
+            if (TypeText(op->rets[i]) != TypeText(impl->rets[i])) return false;
+        return true;
+    };
+    auto DeclMatches = [&](const CapOpDecl &op, SFunction *impl) {
+        if (op.params.size() != impl->params.size()) return false;
+        if (op.has_rets != impl->has_rets || op.rets.size() != impl->rets.size()) return false;
+        if (!impl->generics.empty()) return true;
+        for (size_t i = 0; i < op.params.size(); i++) {
+            if (!op.params[i].type || !impl->params[i].type) return false;
+            if (TypeText(op.params[i].type) != TypeText(impl->params[i].type)) return false;
+        }
+        for (size_t i = 0; i < op.rets.size(); i++)
+            if (TypeText(op.rets[i]) != TypeText(impl->rets[i])) return false;
+        return true;
+    };
+    auto CheckConformance = [&](const CapProvide &p, SCap *cap) {
+        // An interface lists its operation signatures explicitly. Without an
+        // interface, functions declared in the capability's namespace are its
+        // operations (the original convention). Overloads with one leaf name
+        // form one parametric operation; every operation name needs at least
+        // one compatible implementation overload even when uncalled.
+        if (cap->is_interface && !cap->ops.empty()) {
+            map<string_view, vector<const CapOpDecl *>> ops;
+            for (auto &op : cap->ops) ops[op.name].push_back(&op);
+            for (auto &[name, group] : ops) {
+                auto q = ast.Intern(cat(p.impl, "::", name));
+                const auto &cands = ast.LookupFunctions(q, string_view());
+                if (cands.empty()) {
+                    ReportAt(p.line, cat("provide: implementation namespace ", p.impl,
+                                         " has no function ", name,
+                                         " for capability operation ", cap->qname, "::", name));
+                    continue;
+                }
+                bool ok = false;
+                for (auto op : group)
+                    for (auto impl : cands)
+                        if (DeclMatches(*op, impl)) { ok = true; break; }
+                if (!ok)
+                    ReportAt(p.line, cat("provide: implementation namespace ", p.impl,
+                                         " function ", name,
+                                         " is not compatible with capability operation ",
+                                         cap->qname, "::", name));
+            }
+            return;
+        }
+        set<string_view> opnames;
+        for (auto op : ast.functions)
+            if (op->ns == cap->qname) opnames.insert(op->name);
+        for (auto name : opnames) {
+            vector<SFunction *> ops;
+            for (auto op : ast.functions)
+                if (op->ns == cap->qname && op->name == name) ops.push_back(op);
+            if (ops.empty()) continue;
+            auto q = ast.Intern(cat(p.impl, "::", name));
+            const auto &cands = ast.LookupFunctions(q, string_view());
+            if (cands.empty()) {
+                ReportAt(p.line, cat("provide: implementation namespace ", p.impl,
+                                     " has no function ", name,
+                                     " for capability operation ", cap->qname, "::", name));
+                continue;
+            }
+            bool ok = false;
+            for (auto op : ops)
+                for (auto impl : cands)
+                    if (SigMatches(op, impl)) { ok = true; break; }
+            if (!ok)
+                ReportAt(p.line, cat("provide: implementation namespace ", p.impl,
+                                     " function ", name,
+                                     " is not compatible with capability operation ",
+                                     cap->qname, "::", name));
+        }
+    };
+    // A default implementation in a capability interface's namespace must
+    // match one declared operation of the same name.
+    for (auto cap : ast.capdecls) {
+        if (!cap->is_interface || cap->ops.empty()) continue;
+        for (auto sf : ast.functions) {
+            if (sf->ns != cap->qname) continue;
+            bool declared = false, ok = false;
+            for (auto &op : cap->ops) {
+                if (op.name != sf->name) continue;
+                declared = true;
+                if (DeclMatches(op, sf)) { ok = true; break; }
+            }
+            if (declared && !ok)
+                ReportAt(sf->line, cat("capability default implementation ", sf->qname,
+                                       " is not compatible with its declared operation ",
+                                       cap->qname, "::", sf->name));
+        }
+    }
+    auto ResolveProvides = [&](vector<CapProvide> &provides, string_view usens) {
+        vector<CapProvide> kept;
+        set<string_view> seenp;
+        function<void(SCap *, string_view, Line)> add = [&](SCap *cap, string_view impl, Line line) {
+            if (cap->is_bundle) {
+                if (cap->members.empty()) {
+                    ReportAt(line, cat("effect set ", cap->qname, " has no capabilities to provide"));
+                    return;
+                }
+                for (auto &m : cap->members) {
+                    auto it = cap_by_qname.find(m.name);
+                    if (it != cap_by_qname.end()) add(it->second, impl, line);
+                }
+                return;
+            }
+            if (!seenp.insert(cap->qname).second) {
+                ReportAt(line, cat("capability ", cap->qname, " is provided twice"));
+                return;
+            }
+            CapProvide np{ cap->qname, impl, line };
+            kept.push_back(np);
+            CheckConformance(np, cap);
+        };
+        for (auto &p : provides) {
+            auto cap = ast.LookupCap(p.cap, usens);
+            if (!cap) {
+                ReportAt(p.line, cat("unknown capability: ", p.cap, GoosyCapSuggestion(ast, p.cap)));
+                continue;
+            }
+            if (!ast.FindNS(p.impl)) {
+                ReportAt(p.line, cat("provide: unknown namespace: ", p.impl));
+                continue;
+            }
+            add(cap, p.impl, p.line);
+        }
+        return kept;
+    };
     // Capability names in uses/provide resolve like any declaration name.
     for (auto sf : ast.functions) {
         vector<CapUse> kept;
@@ -143,38 +335,94 @@ inline void ResolveGoosyDecls(Ast &ast, vector<Diagnostic> &errors) {
         for (auto &u : sf->caps) {
             if (u.name.empty()) continue;
             auto cap = ast.LookupCap(u.name, sf->ns);
-            if (!cap) {
-                ReportAt(u.line, cat("unknown capability: ", u.name));
+            if (cap) {
+                function<void(SCap *, Line)> addCap = [&](SCap *c, Line line) {
+                    if (c->is_bundle) {
+                        for (auto &m : c->members) {
+                            auto it = cap_by_qname.find(m.name);
+                            if (it != cap_by_qname.end()) addCap(it->second, line);
+                        }
+                        return;
+                    }
+                    if (!seen.insert(c->qname).second) {
+                        ReportAt(line, cat("capability ", c->qname, " is listed twice in uses"));
+                        return;
+                    }
+                    kept.push_back({ c->qname, line, false });
+                };
+                addCap(cap, u.line);
                 continue;
             }
-            if (!seen.insert(cap->qname).second) {
-                ReportAt(u.line, cat("capability ", cap->qname, " is listed twice in uses"));
+            // A generic function parameter in `uses { F }` stands for the
+            // capability set of the function value bound to F.
+            const GenericParam *gp = nullptr;
+            for (auto &g : sf->generics)
+                if (g.name == u.name) { gp = &g; break; }
+            if (gp && !gp->integer) {
+                if (!seen.insert(gp->name).second) {
+                    ReportAt(u.line, cat("capability parameter ", gp->name, " is listed twice in uses"));
+                    continue;
+                }
+                kept.push_back({ gp->name, u.line, true });
                 continue;
             }
-            kept.push_back({ cap->qname, u.line });
+            if (gp) {
+                ReportAt(u.line, cat("effect parameter ", gp->name,
+                                     " must be a function-value generic parameter, not an integer"));
+                continue;
+            }
+            ReportAt(u.line, cat("unknown capability: ", u.name, GoosyCapSuggestion(ast, u.name)));
         }
         sf->caps = std::move(kept);
-        vector<CapProvide> pkept;
-        set<string_view> seenp;
-        for (auto &p : sf->provides) {
-            auto cap = ast.LookupCap(p.cap, sf->ns);
-            if (!cap) {
-                ReportAt(p.line, cat("unknown capability: ", p.cap));
-                continue;
+        sf->provides = ResolveProvides(sf->provides, sf->ns);
+        // Resolve capabilities in contextual function bounds
+        // (`F: fn(...) -> T uses { Clock }`).
+        for (auto &g : sf->generics) {
+            if (!g.bound || g.bound->kind != TY_FN || g.bound->fn->caps.empty()) continue;
+            vector<CapUse> bkept;
+            set<string_view> bseen;
+            for (auto &u : g.bound->fn->caps) {
+                if (u.name.empty()) continue;
+                auto cap = ast.LookupCap(u.name, sf->ns);
+                if (!cap) {
+                    ReportAt(u.line, cat("unknown capability in function bound: ", u.name,
+                                         GoosyCapSuggestion(ast, u.name)));
+                    continue;
+                }
+                function<void(SCap *, Line)> addCap = [&](SCap *c, Line line) {
+                    if (c->is_bundle) {
+                        for (auto &m : c->members) {
+                            auto it = cap_by_qname.find(m.name);
+                            if (it != cap_by_qname.end()) addCap(it->second, line);
+                        }
+                        return;
+                    }
+                    if (!bseen.insert(c->qname).second) {
+                        ReportAt(line, cat("capability ", c->qname,
+                                           " is listed twice in function bound"));
+                        return;
+                    }
+                    bkept.push_back({ c->qname, line, false });
+                };
+                addCap(cap, u.line);
             }
-            if (!ast.FindNS(p.impl)) {
-                ReportAt(p.line, cat("provide: unknown namespace: ", p.impl));
-                continue;
-            }
-            if (!seenp.insert(cap->qname).second) {
-                ReportAt(p.line, cat("capability ", cap->qname, " is provided twice"));
-                continue;
-            }
-            p.cap = cap->qname;
-            pkept.push_back(p);
+            g.bound->fn->caps = std::move(bkept);
         }
-        sf->provides = std::move(pkept);
     }
+    // Resolve local `provide` blocks in each function/global lexical context.
+    set<Block *> resolvedblocks;
+    function<void(Node *, string_view)> walk = [&](Node *n, string_view usens) {
+        if (!n) return;
+        if (auto b = Is<Block>(n)) {
+            if (!b->provides.empty() && resolvedblocks.insert(b).second)
+                b->provides = ResolveProvides(b->provides, usens);
+        }
+        n->Children([&](Node *ch) { walk(ch, usens); });
+    };
+    for (auto sf : ast.functions)
+        if (sf->body) walk(sf->body, sf->ns);
+    for (auto g : ast.globals)
+        for (auto init : g->inits) walk(init, g->ns);
 }
 
 inline void ResolveTypeNames(Ast &ast) {

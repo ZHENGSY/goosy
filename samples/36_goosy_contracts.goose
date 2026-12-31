@@ -38,4 +38,9 @@ fn main() uses { Clock, Fs } {
     print("month ", m, " small ", s, " quarter ", quarter(5), " ratio ", r);
     print("real ", stamp(), " ", save(5), " mock ", pure_save(10));
     print("handle ", read_with(Clock::now), " ", read_with(MockClock::now));
+    var local_mock: u64 = 0;
+    provide { Clock = MockClock } {
+        local_mock = Clock::now();
+    }
+    print("local ", local_mock);
 }

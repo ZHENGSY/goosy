@@ -452,7 +452,7 @@ struct Parser {
         } catch (CompileError &) {
             return false;
         }
-        return copy.tok == T_SEMI;
+        return copy.tok == T_SEMI || copy.tok == T_ASSIGN || copy.tok == T_LCURLY;
     }
 
     // Goosy: `uses { Cap, ... }` after a function's result list.
@@ -462,31 +462,51 @@ struct Parser {
     bool AtProvide() {
         return lex.tok == T_IDENT && lex.attr == "provide" && lex.PeekTok() == T_LCURLY;
     }
-    void ParseUsesClause(SFunction *sf) {
+    void ParseUsesList(vector<CapUse> &out, const char *context) {
         lex.Next();
-        Expect(T_LCURLY, "uses clause");
+        Expect(T_LCURLY, context);
         while (lex.tok != T_RCURLY) {
             CapUse u;
             u.line = CurLine();
-            u.name = ParseQualifiedName("uses clause");
-            sf->caps.push_back(u);
+            u.name = ParseQualifiedName(context);
+            out.push_back(u);
             if (!IsNext(T_COMMA)) break;
         }
-        Expect(T_RCURLY, "uses clause");
+        Expect(T_RCURLY, context);
     }
-    void ParseProvideClause(SFunction *sf) {
+    void ParseUsesClause(SFunction *sf) {
+        ParseUsesList(sf->caps, "uses clause");
+    }
+    void ParseProvideBindings(vector<CapProvide> &out, const char *context) {
         lex.Next();
-        Expect(T_LCURLY, "provide clause");
+        Expect(T_LCURLY, context);
         while (lex.tok != T_RCURLY) {
             CapProvide p;
             p.line = CurLine();
-            p.cap = ParseQualifiedName("provide clause");
-            Expect(T_ASSIGN, "provide clause");
-            p.impl = ParseQualifiedName("provide clause");
-            sf->provides.push_back(p);
+            p.cap = ParseQualifiedName(context);
+            Expect(T_ASSIGN, context);
+            p.impl = ParseQualifiedName(context);
+            out.push_back(p);
             if (!IsNext(T_COMMA)) break;
         }
-        Expect(T_RCURLY, "provide clause");
+        Expect(T_RCURLY, context);
+    }
+    void ParseProvideClause(SFunction *sf) {
+        ParseProvideBindings(sf->provides, "provide clause");
+    }
+
+    // Goosy: local lexical provision `provide { Cap = Impl } { ... }` as a
+    // statement. The body block carries the bindings for type checking and
+    // dumping; it generates the same code as an ordinary block.
+    Block *ParseLocalProvideBlock() {
+        auto line = CurLine();
+        vector<CapProvide> binds;
+        ParseProvideBindings(binds, "provide block");
+        auto body = ParseBlockExpr("provide block body");
+        IsNext(T_SEMI);
+        body->line = line;
+        body->provides = std::move(binds);
+        return body;
     }
 
     void Expect(TType t, const char *context) {
@@ -713,7 +733,62 @@ struct Parser {
             c->qname = qname;
             c->line = line;
             c->doc = doc;
-            Expect(T_SEMI, "capability declaration");
+            if (IsNext(T_ASSIGN)) {
+                c->is_bundle = true;
+                Expect(T_LCURLY, "effect set declaration");
+                while (lex.tok != T_RCURLY) {
+                    CapUse u;
+                    u.line = CurLine();
+                    u.name = ParseQualifiedName("effect set declaration");
+                    c->members.push_back(u);
+                    if (!IsNext(T_COMMA)) break;
+                }
+                Expect(T_RCURLY, "effect set declaration");
+                Expect(T_SEMI, "capability declaration");
+            } else if (lex.tok == T_LCURLY) {
+                c->is_interface = true;
+                lex.Next();
+                while (lex.tok != T_RCURLY) {
+                    if (lex.tok != T_FN)
+                        Error(cat("expected \'fn\' in capability interface, found \'", TokStr(), "\'"));
+                    lex.Next();
+                    CapOpDecl op;
+                    op.line = CurLine();
+                    op.name = ExpectIdent("capability operation");
+                    Expect(T_LPAREN, "capability operation");
+                    while (lex.tok != T_RPAREN) {
+                        Param p;
+                        p.line = CurLine();
+                        if (lex.tok == T_IDENT && lex.PeekTok() == T_COLON) {
+                            p.name = ExpectIdent("parameter");
+                            Expect(T_COLON, "parameter");
+                        }
+                        p.type = ParseType();
+                        op.params.push_back(p);
+                        if (!IsNext(T_COMMA)) break;
+                    }
+                    Expect(T_RPAREN, "capability operation");
+                    if (IsNext(T_ARROW)) {
+                        op.has_rets = true;
+                        if (lex.tok == T_LPAREN) Role(R_LIST);
+                        if (IsNext(T_LPAREN)) {
+                            while (lex.tok != T_RPAREN) {
+                                op.rets.push_back(ParseType());
+                                if (!IsNext(T_COMMA)) break;
+                            }
+                            Expect(T_RPAREN, "capability operation return list");
+                        } else {
+                            op.rets.push_back(ParseType());
+                        }
+                    }
+                    Expect(T_SEMI, "capability operation");
+                    c->ops.push_back(op);
+                }
+                Expect(T_RCURLY, "capability interface");
+                IsNext(T_SEMI);
+            } else {
+                Expect(T_SEMI, "capability declaration");
+            }
             c->end = PrevEnd();
             ast.capdecls.push_back(c);
             cm[name] = c;
@@ -1760,6 +1835,8 @@ struct Parser {
                             t->fn->rets.push_back(ParseType());
                         }
                     }
+                    if (lex.tok == T_IDENT && lex.attr == "uses" && lex.PeekTok() == T_LCURLY)
+                        ParseUsesList(t->fn->caps, "function type uses clause");
                 }
                 return t;
             }
@@ -2785,6 +2862,10 @@ struct Parser {
     bool ParseStatement(Block *b) {
         if (AtFnModifier())
             goto nestedfndecl;
+        if (AtProvide()) {
+            b->stmts.push_back(ParseLocalProvideBlock());
+            return true;
+        }
         if (AtReduce()) {
             auto vd = ParseVarDecl(false);
             Expect(T_SEMI, "variable declaration");

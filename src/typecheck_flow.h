@@ -866,6 +866,7 @@ inline void TypeCheck::DefaultScopeName(string_view name, Node *at, bool fnonly)
 // the same parameter types the latest declared at or before this point
 // wins, then the first after it (LookupLocalFns).
 inline void TypeCheck::DeclareLocalFn(FnDecl *fd) {
+    if (!localprovides.empty()) fd->sf->inheritedprovides = localprovides;
     for (auto &p : fd->sf->params)
         if (p.type) ConstNamesIn(p.type, &fd->sf->generics);
     for (auto t : fd->sf->rets) ConstNamesIn(t, &fd->sf->generics);
@@ -1606,6 +1607,8 @@ inline Val TypeCheck::CheckBlockBody(Block *b, TypeExpr *expected, bool wantvalu
 inline Val TypeCheck::CheckBlockVal(Block *b, TypeExpr *expected, bool wantvalue) {
     auto onpath = argpath == b;
     auto onjoin = joinpath == b;
+    auto pmark = localprovides.size();
+    localprovides.insert(localprovides.end(), b->provides.begin(), b->provides.end());
     PushScope(b->expansionboundary ? SK_EXPANSION : SK_PLAIN);
     auto v = CheckBlockBody(b, expected, wantvalue, onpath, onjoin);
     if (!b->tail && wantvalue && reachable && expected && expected->kind != TY_VOID)
@@ -1613,6 +1616,7 @@ inline Val TypeCheck::CheckBlockVal(Block *b, TypeExpr *expected, bool wantvalue
     if (!reachable) Bottom(v);  // The block never produces.
     PopScope();
     CheckBranchRoot(v, CurDepth(), b->tail, "block");
+    localprovides.resize(pmark);
     b->exprtype = v.type ? v.type : ast.voidtype;
     return v;
 }

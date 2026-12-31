@@ -488,6 +488,42 @@ struct Claims {
         return v;
     }
 
+    vector<const CapAuditCall *> CapCalls(const SFunction *sf) const {
+        vector<const CapAuditCall *> v;
+        set<tuple<int, int, int, string, string, string>> seen;
+        for (auto &c : ast.capauditcalls) {
+            if (c.caller != sf) continue;
+            auto key = tie(c.line.fileidx, c.line.line, c.line.col, c.callee, c.cap, c.via);
+            if (seen.insert(key).second) v.push_back(&c);
+        }
+        std::sort(v.begin(), v.end(), [](const CapAuditCall *a, const CapAuditCall *b) {
+            return tie(a->line.fileidx, a->line.line, a->line.col, a->callee, a->cap) <
+                   tie(b->line.fileidx, b->line.line, b->line.col, b->callee, b->cap);
+        });
+        return v;
+    }
+
+    vector<const CapAuditRedirect *> CapRedirects(const SFunction *sf) const {
+        vector<const CapAuditRedirect *> v;
+        set<tuple<int, int, int, string, string, string>> seen;
+        for (auto &c : ast.capauditredirects) {
+            if (c.caller != sf) continue;
+            auto key = tie(c.line.fileidx, c.line.line, c.line.col, c.cap, c.impl, c.op);
+            if (seen.insert(key).second) v.push_back(&c);
+        }
+        std::sort(v.begin(), v.end(), [](const CapAuditRedirect *a, const CapAuditRedirect *b) {
+            return tie(a->line.fileidx, a->line.line, a->line.col, a->cap, a->op) <
+                   tie(b->line.fileidx, b->line.line, b->line.col, b->cap, b->op);
+        });
+        return v;
+    }
+
+    static vector<string> ProvideNames(const SFunction *sf) {
+        vector<string> v;
+        for (auto &p : sf->provides) v.push_back(cat(p.cap, " = ", p.impl));
+        return v;
+    }
+
     // The declaration's own syntax survives specialization and inlining.
     // Results are in scope only in an ensures clause. A requires clause
     // can use the same spelling for a global.
@@ -632,6 +668,19 @@ struct Claims {
             s += "\n";
             if (f->sf->clause) Append(s, "  requires  ", Clause(f->sf, f->sf->clause), "\n");
             if (f->sf->promise) Append(s, "  ensures   ", Clause(f->sf, f->sf->promise), "\n");
+            if (!f->sf->caps.empty()) {
+                vector<string> caps;
+                for (auto &u : f->sf->caps) caps.push_back(string(u.name));
+                Append(s, "  uses      ", Join(caps), "\n");
+            }
+            if (!f->sf->provides.empty())
+                Append(s, "  provide   ", Join(ProvideNames(f->sf)), "\n");
+            for (auto c : CapCalls(f->sf))
+                Append(s, "  cap call  ", c->callee, " requires ", c->cap, " (", c->via,
+                       ") at ", ast.sources[c->line.fileidx].first, ":", c->line.line, "\n");
+            for (auto c : CapRedirects(f->sf))
+                Append(s, "  cap op    ", c->cap, "::", c->op, " -> ", c->impl, "::", c->op,
+                       " at ", ast.sources[c->line.fileidx].first, ":", c->line.line, "\n");
             Checks(s, *f);
             s += "  may abort ";
             if (f->aborts.empty() && f->below.empty()) s += "no";
@@ -750,6 +799,60 @@ struct Claims {
             clause(f->sf, f->sf->promise);
             s += ", ";
             checks(*f);
+            if (!f->sf->caps.empty()) {
+                s += ", \"uses\": ";
+                vector<string> caps;
+                for (auto &u : f->sf->caps) caps.push_back(string(u.name));
+                quoted(caps);
+            }
+            if (!f->sf->provides.empty()) {
+                s += ", \"provides\": [";
+                for (size_t i = 0; i < f->sf->provides.size(); i++) {
+                    if (i) s += ", ";
+                    s += "{\"cap\": ";
+                    JsonQuote(s, f->sf->provides[i].cap);
+                    s += ", \"impl\": ";
+                    JsonQuote(s, f->sf->provides[i].impl);
+                    s += "}";
+                }
+                s += "]";
+            }
+            auto calls = CapCalls(f->sf);
+            if (!calls.empty()) {
+                s += ", \"capabilityCalls\": [";
+                for (size_t i = 0; i < calls.size(); i++) {
+                    auto c = calls[i];
+                    if (i) s += ", ";
+                    s += "{\"file\": ";
+                    JsonQuote(s, ast.sources[c->line.fileidx].first);
+                    Append(s, ", \"line\": ", c->line.line, ", \"callee\": ");
+                    JsonQuote(s, c->callee);
+                    s += ", \"cap\": ";
+                    JsonQuote(s, c->cap);
+                    s += ", \"via\": ";
+                    JsonQuote(s, c->via);
+                    s += "}";
+                }
+                s += "]";
+            }
+            auto redirects = CapRedirects(f->sf);
+            if (!redirects.empty()) {
+                s += ", \"capabilityRedirects\": [";
+                for (size_t i = 0; i < redirects.size(); i++) {
+                    auto c = redirects[i];
+                    if (i) s += ", ";
+                    s += "{\"file\": ";
+                    JsonQuote(s, ast.sources[c->line.fileidx].first);
+                    Append(s, ", \"line\": ", c->line.line, ", \"cap\": ");
+                    JsonQuote(s, c->cap);
+                    s += ", \"impl\": ";
+                    JsonQuote(s, c->impl);
+                    s += ", \"op\": ";
+                    JsonQuote(s, c->op);
+                    s += "}";
+                }
+                s += "]";
+            }
             s += ", \"aborts\": ";
             quoted(f->aborts);
             s += ", \"abortsInCalls\": ";

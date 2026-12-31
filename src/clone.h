@@ -194,6 +194,7 @@ inline Node *Block::Clone1(Ast &ast) const {
     auto b = ast.New<Block>(line);
     b->expansionboundary = expansionboundary;
     b->brokenat = brokenat;
+    b->provides = provides;
     CloneNodes(ast, stmts, b->stmts);
     b->tail = CloneOrNull(ast, tail);
     return b;

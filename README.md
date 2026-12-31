@@ -36,16 +36,35 @@ Goosy's direction and acceptance gates are recorded in
 
 - **M0 — Contracts baseline (Implemented):** `cap`/`uses`, scalar refinements,
   `provide`, explicit handles, Blood comparison suites.
-- **M1 — Capability clarity and ergonomics (Committed next):** local static
+- **M1 — Capability clarity and ergonomics (Implemented):** local static
   provision scope, capability operation conformance, capability audit folded
   into the existing `goosy check --claims` / `--claims-json` report,
   actionable diagnostics.
 - **M2 — Refinement leverage (Under development):** wider compile-time
   constant evaluation, refinement diagnostics, integration with Goose proof
-  facts.
-- **M3 — Full effect polymorphism (Deferred):** effect-set polymorphism and
-  static provider composition, gated on a design note and the zero-runtime
-  invariant.
+  facts deferred.
+- **M3 — Full effect polymorphism (Under development):** effect parameters
+  from generic function values (`uses { F }`) and named effect sets
+  (`cap Io = { Clock, Fs };`) with bundle provisioning are implemented; row
+  variables, explicit union/subset constraints, and effect-polymorphic
+  function types remain deferred.
+
+- **M4 — Capability interfaces and explicit operation contracts (Implemented):**
+  `cap Clock { fn now() -> u64; }` declares operation signatures; default and
+  provided implementations are checked against them with no runtime trait
+  dictionary.
+- **M5 — Contextual contracts (Implemented):** capability-bounded generic
+  function types (`F: fn(...) uses { Clock }`) and refinement contracts on
+  capability operation parameters/returns.
+- **Next stage (validation first, admission-gated):** validate the existing
+  `cap`/`uses`/`provide` + function-type `uses` core on callbacks, blocks,
+  generic forwarding, and local replacement; add compiler diagnostics only
+  when needed. Graph/provenance and escape analysis are compiler-internal, not
+  language features. Free effect rows, general algebra/constraint solving,
+  implicit search, and full typeclass systems remain frozen/deferred.
+  Every candidate feature must pass the inexpressibility/necessity/
+  orthogonality/reducibility/cost admission rule ("Minimal Semantic Surface,
+  Maximum Composability").
 
 Runtime handlers, stateful layers, runtime refinement traps, `fails` rows,
 and trait/derive systems are documented as deferred or non-goals in that file.
@@ -57,7 +76,7 @@ and trait/derive systems are documented as deferred or non-goals in that file.
 | P0 | Named capabilities and `uses` contracts | `cap Clock;` / `fn f() uses { Clock }` | Implemented |
 | P1 | Scalar refinement types | `type Month = u8 where self >= 1 && self <= 12;` | Implemented (compile-time constants only) |
 | P2 | Static capability provision | `provide { Clock = MockClock }` | Implemented (lexical static redirection) |
-| P3 | Explicit capability handles | generic function-value parameters | Interim pattern; full effect-set polymorphism deferred |
+| P3 | Explicit and effect-polymorphic capability handles | generic function-value parameters / `uses { F }` | Implemented (`uses { F }` expands per instantiation); full row polymorphism deferred |
 
 ### P0: capabilities and `uses`
 
@@ -122,10 +141,24 @@ the providing function's body and redirects `Cap::op(...)` calls in that scope
 to `Impl::op(...)`. If `Impl` lacks the operation, type checking fails instead
 of falling back. There is no runtime handler frame or dispatch.
 
-### P3: explicit handles
+### P3: explicit and effect-polymorphic handles
 
-Full effect polymorphism is not implemented. The interim pattern passes an
-ordinary generic function value as an explicit handle:
+A generic function parameter named in `uses` expands to the capabilities of
+the function value bound to it at instantiation:
+
+```goose
+fn apply<F>() -> u64 uses { F } { return F(); }
+
+fn pure_caller() -> u64 { return apply(MockClock::now); }          // uses {}
+fn effectful_caller() -> u64 uses { Clock } {
+    return apply(SystemClock::now);                               // uses { Clock }
+}
+```
+
+Full row variables, explicit union/subset constraints, and effect-polymorphic
+function types independent of generic function values remain deferred. The
+explicit-handle pattern passes an ordinary generic function value at the call
+site:
 
 ```goose
 fn read_with<Read>() -> u64 uses { Clock } {
@@ -216,8 +249,9 @@ What Goosy deliberately does not implement:
   variables in the mock implementation. These adaptations preserve the test's
   observable result but are not runtime region semantics.
 - **No row variables or qualified effect paths.** Goosy's `uses` sets are
-  explicit and non-polymorphic; effect-set union/subset polymorphism is
-  deferred (P3 currently uses explicit function-value handles).
+  explicit; generic function-value parameters can carry effect sets through
+  `uses { F }`, while free row variables, explicit union/subset constraints,
+  and effect-polymorphic function types remain deferred.
 - **No effect-aware multiple dispatch or coroutine effects.** Blood tests that
   depend on modules, qualified rows, or dispatch on effect rows are outside the
   current Goosy subset.
@@ -404,6 +438,7 @@ time.
 # month 12 small 6 quarter 2 ratio 0.5
 # real 100 106 mock 19
 # handle 100 7
+# local 7
 
 ./build/goosy build samples/36_goosy_contracts.goose -o /tmp/goosy36
 /tmp/goosy36

@@ -6,7 +6,13 @@ Technical blog: [From Scala contextual abstraction to Blood services: what
 Goosy adopts and what it leaves out](blog-scala-blood-goosy.md) (Chinese).
 
 Roadmap and milestones: [Goosy roadmap and milestones](goosy-roadmap.md).
+Capability ergonomics design: [M1 design note](goosy-m1-design.md).
 Current refinement research and design: [M2 design note](goosy-m2-design.md).
+Effect-polymorphic handle design: [M3 design note](goosy-m3-design.md).
+Capability interface design: [M4 design note](goosy-m4-design.md).
+Contextual contracts design: [M5 design note](goosy-m5-design.md).
+Research synthesis and semantics:
+[capability system specification](goosy-capability-system-spec.md).
 
 Practical comparison: [What Goosy can do that Goose cannot](goosy-beyond-goose.md)
 and its companion blogs [Goosy: What You Gain on Top of Goose's Zero-Runtime-Cost Model](blog-goosy-beyond-goose-en.md)
@@ -130,6 +136,86 @@ no capability requirements.
 
 `uses { ... }` has no runtime representation and does not change a
 function's calling convention or generated code.
+
+### Capability contract refinement
+
+Refined scalar types may appear in capability interface operation signatures:
+
+```goose
+type Port = u32 where self > 0 && self < 65536;
+
+cap Network {
+    fn connect(port: Port) -> Port;
+}
+
+fn Network::connect(p: Port) -> Port uses { Network } { return p; }
+fn MockNetwork::connect(p: Port) -> Port { return p; }
+```
+
+- Default and provided implementation signatures must match the refinement
+  contract, not only the base scalar. `MockNetwork::connect(p: u32)` does not
+  satisfy `connect(port: Port)`.
+- Calls through the default/provided implementation retain normal refinement
+  checks; `Network::connect(0)` is rejected at compile time.
+- Matching is conservative (same refinement alias contract); it is not a
+  general refinement implication or SMT solver.
+- Non-constant runtime values are still not checked by refinements.
+
+### Capability interfaces
+
+A capability can declare its operation signatures explicitly:
+
+```goose
+cap Clock {
+    fn now() -> u64;
+    fn sleep(ms: u64);
+}
+
+cap Fs {
+    fn write(data: u8[:]) -> bool;
+}
+```
+
+- Default implementations still live in the capability namespace:
+  `fn Clock::now() -> u64 uses { Clock } { ... }`. A matching default must
+  satisfy one declared operation signature.
+- `provide { Clock = MockClock }` checks `MockClock` against the declared
+  operations, even for uncalled operations. Parameter names in the interface
+  are optional documentation; multiple returns use `-> (A, B)`; overloads of
+  one operation name are one parametric operation.
+- Bare `cap Clock;` without an interface continues to use the namespace
+  functions as its operation convention.
+- An interface may have no default implementation; calls then need a
+  `provide` scope or must select an implementation through `provide`.
+- Like all Goosy contracts, interfaces are compile-time-only and emit no
+  dictionary or dispatch table.
+
+### Named effect sets
+
+A capability declaration can name a reusable effect set:
+
+```goose
+cap Clock;
+cap Fs;
+cap Io = { Clock, Fs };
+cap Full = { Io, Net };       // nested effect sets and a plain cap
+
+fn save() uses { Io } { ... } // expands to Clock and Fs
+```
+
+- Effect sets expand recursively in `uses`; duplicate members, unknown
+  capabilities, and cycles are rejected at resolution.
+- A bundle can also be provided as one binding:
+  `provide { Full = MockFull }` expands to `Clock = MockFull`,
+  `Fs = MockFull`, and `Net = MockFull`, checking that `MockFull` exposes a
+  compatible overload for every member capability's operations.
+- An empty effect set (`cap Pure = {};`) is useful in `uses` but has no
+  capabilities to provide.
+- Expansion is compile-time only and produces no runtime representation.
+
+Named effect sets are a static composition mechanism (a small step toward
+Blood effect rows / Scala context bundles); free row variables and
+union/subset constraints remain deferred.
 
 ## P1: scalar refinement types
 
@@ -278,20 +364,52 @@ The clause is placed after `uses` (if present) and before `requires` /
 `ensures`. Multiple bindings are comma-separated:
 `provide { Clock = MockClock, Fs = MockFs }`.
 
+A local statement form creates a nested lexical scope:
+
+```goose
+provide { Clock = MockClock } {
+    print(Clock::now(), "\n");    // resolves to MockClock::now()
+}
+print(Clock::now(), "\n");        // back to the real Clock::now()
+```
+
 ### Scoping and resolution
 
-- `provide` is scoped to the annotating function's body, including nested
-  functions lexically declared inside it (their outer-function chain is
-  searched).
+- `provide` is scoped to the annotating function's body or to the local
+  block statement, including nested functions lexically declared inside that
+  scope. Lookup order is innermost local block, inherited block provisions,
+  function-header provisions, then outer functions.
 - It discharges `uses` requirements of calls made in that lexical scope.
 - A qualified call `Cap::op(...)` in that scope is redirected at compile time
   to `Impl::op(...)` when the implementation namespace declares `op`.
+- Functions declared in a capability's namespace are its operations. On
+  resolving a `provide`, the target namespace must expose at least one
+  compatible overload for every operation name, even if the provider never
+  calls it. Overloads of one leaf are one parametric operation; call-site
+  types are still checked normally.
 - If the implementation namespace does not declare the operation leaf, type
   checking reports an error rather than falling back to the original
-  implementation.
+  implementation. Incompatible parameter/return signatures are also rejected.
 - `provide` on an `extern fn` is rejected (there is no body to scope it).
 - Duplicate capabilities in one clause, unknown capabilities, and unknown
   implementation namespaces are rejected during declaration resolution.
+
+### Capability audit in `--claims`
+
+The upstream `goosy check --claims` / `--claims-json` report is extended
+rather than replaced. When capability metadata is present, it adds:
+
+- text lines `uses`, `provide`, `cap call`, and `cap op`;
+- JSON fields `uses`, `provides`, `capabilityCalls`, and
+  `capabilityRedirects` (omitted for functions with no capability metadata,
+  preserving existing report output).
+
+`capabilityCalls` records each capability-requiring call's caller, callee,
+capability, and resolution (`uses` or `provide Cap = Impl`).
+`capabilityRedirects` records each `Cap::op` to `Impl::op` redirect with its
+source line. This works without C code generation. Capability contracts are a
+static authority dimension beside the existing runtime `effects` field, not a
+replacement for `requires`/`ensures` or `abortfree`.
 
 ### Deliberate limits
 
@@ -308,11 +426,43 @@ Because `provide` adds no runtime frame, handler, or dispatch table, it needs
 no special interaction rules with `return ... from`; normal Goose rules for
 long-distance returns still apply.
 
-## P3: explicit capability handles
+## P3: explicit and effect-polymorphic capability handles
 
-Full effect polymorphism (effect sets as generic parameters with union and
-subset constraints) is not implemented. The recommended interim pattern is
-an ordinary Goose generic **function value** used as an explicit handle:
+Effect parameters over generic function values are implemented as the first
+slice of effect polymorphism: a generic parameter name in `uses` expands to
+the capabilities of the function value bound to that parameter at each
+instantiation.
+
+```goose
+cap Clock;
+
+fn Clock::now() -> u64 uses { Clock } { return 100; }
+fn SystemClock::now() -> u64 uses { Clock } { return 10; }
+fn MockClock::now() -> u64 { return 20; }
+
+fn apply<F>() -> u64 uses { F } { return F(); }
+fn either<F>() -> u64 uses { Clock, F } { return Clock::now() + F(); }
+
+fn pure_caller() -> u64 { return apply(MockClock::now); }          // uses {}
+fn effectful_caller() -> u64 uses { Clock } {
+    return apply(SystemClock::now);                               // uses { Clock }
+}
+```
+
+- `uses { F }` expands to `F`'s bound function's capabilities per call.
+- `uses { Clock, F }` is the union with explicitly declared capabilities, so
+  `Clock` is still required for a pure handle.
+- `provide` can discharge the effective capabilities of an effectful
+  instantiation at the call site.
+- A type parameter used as an effect parameter is rejected at instantiation
+  if no function value is bound to it.
+
+Full row variables, explicit union/subset constraints, and effect-polymorphic
+function **types** (independent of generic function values) remain deferred;
+see [`goosy-m3-design.md`](goosy-m3-design.md).
+
+The explicit-handle pattern remains useful: an ordinary Goose generic
+**function value** passed at the call site:
 
 ```goose
 cap Clock;
@@ -352,18 +502,48 @@ Properties of this pattern:
 - A `provide` scope can discharge the callee's declared `uses` requirement
   at the call site.
 
+Generic function bounds may also carry a capability upper bound:
+
+```goose
+fn apply<F: fn() -> u64 uses { Clock }>() -> u64 uses { F } {
+    return F();
+}
+```
+
+At instantiation, the actual function value's effective capabilities must be
+a subset of the bound; exceeding it is an error. `uses { F }` still carries
+the actual capabilities to the caller, so pure handles need no capability and
+effectful handles require their capabilities. Because Goose function values
+are compile-time entities and cannot be stored or returned, `fn` bounds shape
+is documentation while the `uses` portion is checked.
+
 This keeps the explicit, static character of Goose while leaving full
-effect-set polymorphism open for a later iteration.
+effect-set polymorphism open for a later iteration. See
+[`goosy-capability-system-spec.md`](goosy-capability-system-spec.md) for the
+research synthesis and M6–M10 plan.
 
 ## Examples and tests
 
 - `test/typing/goosy_capabilities.goose` — P0/P2 positive fixture.
+- `test/typing/goosy_local_provide.goose` — M1 local lexical provide and
+  nested-function inheritance fixture.
 - `test/typing/goosy_refinements.goose` — P1 positive fixture.
 - `test/typing/goosy_refinement_constants.goose` — M2 immutable-local and
   constant-expression refinement fixture.
 - `test/typing/goosy_refinement_diagnostics.goose` — M2 warning diagnostics
   fixture.
 - `test/typing/goosy_explicit_handles.goose` — P3 explicit handle fixture.
+- `test/typing/goosy_effect_polymorphism.goose` — M3 effect-polymorphic
+  generic handles (`uses { F }`) fixture.
+- `test/typing/goosy_effect_sets.goose` — M3 named effect-set bundles,
+  nested expansion, and bundle provision.
+- `test/typing/goosy_capability_interfaces.goose` — M4 capability interfaces,
+  default implementations, and provider conformance.
+- `test/typing/goosy_contextual_bounds.goose` — M5 contextual function bounds
+  and effect polymorphism.
+- `test/typing/goosy_cap_refined_contract.goose` — M5 refinement contracts on
+  capability operations.
+- `samples/45_goosy_context_contracts.goose` — M5 contextual contract sample.
 - `test/errors_tc/goosy_*.goose` — typecheck-phase capability, provision, and
   refinement rejection tests with exact `// error:` markers.
 - `test/errors/goosy_*.goose` — parse/declaration-resolution rejections
@@ -391,8 +571,17 @@ cd goosy
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ./build/goosy run test/typing/goosy_capabilities.goose
+./build/goosy run test/typing/goosy_local_provide.goose
+./build/goosy check --claims test/typing/goosy_local_provide.goose
+./build/goosy check --claims-json test/typing/goosy_local_provide.goose
 ./build/goosy run test/typing/goosy_refinements.goose
 ./build/goosy run test/typing/goosy_explicit_handles.goose
+./build/goosy run test/typing/goosy_effect_polymorphism.goose
+./build/goosy run test/typing/goosy_effect_sets.goose
+./build/goosy run test/typing/goosy_capability_interfaces.goose
+./build/goosy run test/typing/goosy_contextual_bounds.goose
+./build/goosy run test/typing/goosy_cap_refined_contract.goose
+./build/goosy run samples/45_goosy_context_contracts.goose
 ./build/goosy --check test/errors_tc/goosy_cap_missing_use.goose   # exits 1
 test/blood-parity/run.sh
 test/blood-examples/run.sh
@@ -408,6 +597,7 @@ python3 test/run_tests.py --exe build/goosy --nocgen -j 4
 | Declaration validation and alias-chain linking | `src/resolve.h` |
 | Refinement predicate validation/evaluator | `src/goosy.h` |
 | Refinement checks at fit sites | `src/typecheck_exprs.h` |
-| Capability checking and `provide` redirection | `src/typecheck_calls.h` |
+| Capability checking, local scopes, `provide` redirection, audit records | `src/typecheck_calls.h`, `src/typecheck_flow.h`, `src/typecheck.h` |
+| Capability audit in claims text/JSON | `src/claims.h` |
 | Dump/roundtrip and `CapDecl` traversal stubs | `src/dump.h`, `src/clone.h`, `src/optimize.h`, `src/codegen_nodes.h`, `src/typecheck_nodes.h` |
 | Header wiring | `src/main.cpp` |

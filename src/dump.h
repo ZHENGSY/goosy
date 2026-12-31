@@ -133,6 +133,14 @@ inline void TypeExpr::Dump(string &s, size_t limit) const {
                     }
                     if (fn->rets.size() > 1) s += ")";
                 }
+                if (!fn->caps.empty()) {
+                    s += " uses {";
+                    for (size_t i = 0; i < fn->caps.size(); i++) {
+                        if (i) s += ",";
+                        Append(s, " ", fn->caps[i].name);
+                    }
+                    s += " }";
+                }
             }
             break;
         case TY_ARRAY:
@@ -269,6 +277,14 @@ inline void Block::Dump(string &s, int ind) const {
         s += " = ";
         vd->inits[0]->Dump(s, ind);
         return;
+    }
+    if (!provides.empty()) {
+        s += "provide {";
+        for (size_t i = 0; i < provides.size(); i++) {
+            if (i) s += ",";
+            Append(s, " ", provides[i].cap, " = ", provides[i].impl);
+        }
+        s += " } ";
     }
     s += "{";
     DumpBlockBody(s, this, ind);
@@ -900,7 +916,45 @@ inline void AliasDecl::Dump(string &s, int ind) const {
 }
 
 inline void CapDecl::Dump(string &s, int) const {
-    Append(s, "cap ", cap->qname, ";");
+    Append(s, "cap ", cap->qname);
+    if (cap->is_bundle) {
+        s += " = {";
+        for (size_t i = 0; i < cap->members.size(); i++) {
+            if (i) s += ",";
+            Append(s, " ", cap->members[i].name);
+        }
+        s += " };";
+    } else if (cap->is_interface) {
+        s += " {";
+        for (auto &op : cap->ops) {
+            NL(s, 1);
+            Append(s, "fn ", op.name, "(");
+            for (size_t i = 0; i < op.params.size(); i++) {
+                if (i) s += ", ";
+                if (!op.params[i].name.empty()) Append(s, op.params[i].name, ": ");
+                if (op.params[i].type) op.params[i].type->Dump(s);
+            }
+            s += ")";
+            if (op.has_rets) {
+                s += " -> ";
+                if (op.rets.size() == 1) {
+                    if (op.rets[0]) op.rets[0]->Dump(s);
+                } else {
+                    s += "(";
+                    for (size_t i = 0; i < op.rets.size(); i++) {
+                        if (i) s += ", ";
+                        if (op.rets[i]) op.rets[i]->Dump(s);
+                    }
+                    s += ")";
+                }
+            }
+            s += ";";
+        }
+        NL(s, 0);
+        s += "}";
+    } else {
+        s += ";";
+    }
 }
 
 inline void Ast::Dump(string &s) const {

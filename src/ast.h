@@ -265,10 +265,23 @@ struct TypeName : TypeDetail {       // TY_UNRESOLVED and TY_GENERIC
     bool opaque = false;
 };
 
+// One capability required by a function (`uses { Fs, Clock }`).
+struct CapUse {
+    string_view name;
+    Line line;
+    // Goosy M3: the name is a generic function parameter; its uses are the
+    // capabilities of the function value bound to that parameter at each
+    // instantiation.
+    bool effectvar = false;
+};
+
 struct TypeFn : TypeDetail {         // TY_FN
     vector<TypeExpr *> args;         // Parameter types.
     vector<TypeExpr *> rets;
     bool has_sig = false;            // Bare `fn` vs full signature.
+    // Goosy M5: optional capability requirement of a contextual function
+    // bound, `fn(...) -> T uses { Cap, ... }`.
+    vector<CapUse> caps;
 };
 
 struct TypeArray : TypeDetail {      // TY_ARRAY
@@ -1387,11 +1400,40 @@ NODE(RangeExpr)                 // Only inside for-headers.
 NODE_END
 
 // A { stmt* expr? } sequence; tail is the value-producing trailing expression.
+// One capability provision (`provide { Fs = MockFs }`): in this function's
+// body, calls requiring `cap` are permitted, and calls to functions in the
+// namespace named `cap` statically resolve to the same leaf in `impl`.
+struct CapProvide {
+    string_view cap;
+    string_view impl;
+    Line line;
+};
+
+// Capability audit entries recorded while checking; consumed by `--claims`.
+struct CapAuditCall {
+    SFunction *caller = nullptr;
+    string callee;
+    string cap;
+    string via;
+    Line line;
+};
+
+struct CapAuditRedirect {
+    SFunction *caller = nullptr;
+    string cap;
+    string impl;
+    string op;
+    Line line;
+};
+
 NODE(Block)
     BCE_WALK
     vector<Node *> stmts;
     Node *tail = nullptr;
     bool expansionboundary = false;
+    // Goosy: local lexical provision (`provide { Cap = Impl } { ... }`).
+    // Empty for an ordinary block.
+    vector<CapProvide> provides;
     // Where the parser lost a statement to an error it reported (-1 for
     // none): the statements before it are what the block had up to the
     // error, those from it on what parsed after. The checker checks the
@@ -1814,8 +1856,20 @@ struct AbortSite {
 // Symbols (top-level declarations). Wrapped in decl nodes so a module's
 // top-level items keep source order for dumping.
 
+// One operation declared in a capability interface:
+// `cap Clock { fn now() -> u64; }`.
+struct CapOpDecl {
+    string_view name;
+    Line line;
+    vector<Param> params;
+    bool has_rets = false;
+    vector<TypeExpr *> rets;
+};
+
 // Goosy: a named capability (`cap Fs;`). Opaque at compile time; a static
-// tag that `uses` clauses require and `provide` clauses discharge.
+// tag that `uses` clauses require and `provide` clauses discharge. A bundle
+// (`cap Io = { Clock, Fs };`) names a set of capabilities; an interface
+// (`cap Clock { fn now() -> u64; }`) gives explicit operation signatures.
 struct SCap {
     string_view name;
     string_view ns;
@@ -1823,21 +1877,10 @@ struct SCap {
     Line line;
     Line end;
     string_view doc;
-};
-
-// One capability required by a function (`uses { Fs, Clock }`).
-struct CapUse {
-    string_view name;
-    Line line;
-};
-
-// One capability provision (`provide { Fs = MockFs }`): in this function's
-// body, calls requiring `cap` are permitted, and calls to functions in the
-// namespace named `cap` statically resolve to the same leaf in `impl`.
-struct CapProvide {
-    string_view cap;
-    string_view impl;
-    Line line;
+    bool is_bundle = false;
+    bool is_interface = false;
+    vector<CapUse> members;
+    vector<CapOpDecl> ops;
 };
 
 struct SFunction {
@@ -1888,6 +1931,9 @@ struct SFunction {
     // and capabilities it provides for its body (`provide { Cap = Impl }`).
     vector<CapUse> caps;
     vector<CapProvide> provides;
+    // Local provide bindings inherited from the lexical block where a nested
+    // function was declared. Not written in source and not dumped.
+    vector<CapProvide> inheritedprovides;
     // Its `ensures` clause (§7.18), as written; null for none. No code comes
     // of it: every return is proven to establish it (BCE::RefuteAll), and
     // every call gives it to the caller.
@@ -3302,6 +3348,9 @@ struct Ast {
     vector<SEnum *> enums;
     vector<SAlias *> aliases;
     vector<SCap *> capdecls;
+    // Goosy capability audit entries recorded during typechecking.
+    vector<CapAuditCall> capauditcalls;
+    vector<CapAuditRedirect> capauditredirects;
     // The structs standing for the type names that name nothing
     // (SStruct::unknown), in no namespace and no declaration list.
     vector<SStruct *> unknowntypes;

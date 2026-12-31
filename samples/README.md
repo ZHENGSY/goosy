@@ -117,7 +117,8 @@ run as part of the test suite.
 
 | Sample | What it shows |
 |---|---|
-| [36_goosy_contracts](36_goosy_contracts.goose) | Goosy's compile-time extensions: `cap` declarations and `uses` contracts on real and mock clock/filesystem operations, a function with `provide` redirecting those calls to mock namespaces, chained scalar refinement types (`Month`, `SmallMonth`, `Ratio`) checked on constants, and an explicit capability handle passed as a generic function value. No runtime structures or dispatch are generated. |
+| [36_goosy_contracts](36_goosy_contracts.goose) | Goosy's compile-time extensions: `cap` declarations and `uses` contracts on real and mock clock/filesystem operations, a function with `provide` redirecting those calls to mock namespaces, a local lexical `provide` block, chained scalar refinement types (`Month`, `SmallMonth`, `Ratio`) checked on constants, and an explicit capability handle passed as a generic function value. No runtime structures or dispatch are generated. |
+| [45_goosy_context_contracts](45_goosy_context_contracts.goose) | M5 contextual contracts: a generic function bound with a capability upper bound, effect-polymorphic `uses { F }`, and a capability interface whose refined parameter/return contract survives default and provided implementations. |
 
 ## Blood 0.0.27 example adaptations
 

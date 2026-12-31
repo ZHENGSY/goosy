@@ -74,34 +74,41 @@ The initial milestone established the front-end-only contract layer:
 pass; Blood parity and Blood 0.0.27 example comparisons pass; generated C
 contains no capability or refinement runtime support.
 
-## M1 — Capability clarity and ergonomics (Committed next)
+## M1 — Capability clarity and ergonomics (Implemented)
 
 **Goal:** make the existing capability model easier to scope, audit, and
 diagnose without changing generated C or the runtime model.
 
-Candidate scope:
+Design note: [`goosy-m1-design.md`](goosy-m1-design.md).
 
-1. **Local static provision scope.** Allow `provide` to be introduced at a
-   nested lexical scope (or a statement/block form), not only on a function
-   header. The resolution rule stays compile-time lexical redirection; a
-   nested function remains supported.
-2. **Capability operation conformance.** Optionally declare or associate the
-   operations a capability expects with the `cap` declaration, and verify at
-   resolution time that a `provide` target exposes compatible operations even
-   when no call is reached. Bare `cap Clock;` remains valid.
-3. **Capability audit report.** A read-only compiler report (for example
-   `goosy check --capabilities`) listing each function's `uses`, each
-   capability-requiring call, and each `provide` resolution. It must work
-   without C code generation.
-4. **Actionable diagnostics.** Missing-capability errors suggest the exact
-   capability to add to `uses` or to provide for the enclosing scope, while
-   preserving the stable error substrings used by rejection fixtures.
+Delivered scope:
 
-**Exit criteria:** a design note for each accepted item; positive and
-rejection fixtures; dump/roundtrip and formatter updates where syntax
-changes; no generated-C differences for existing programs; docs and at least
-one sample updated. Items that cannot meet these without touching the
-runtime model are dropped or moved to Proposed.
+1. **Local static provision scope — implemented.** `provide { Cap = Impl } { ... }`
+   is a statement-level lexical scope; nested functions inherit the binding;
+   resolution stays compile-time lexical redirection with no codegen change.
+2. **Capability operation conformance — implemented.** Operations are the
+   functions in a capability's namespace; every `provide` target must expose
+   a compatible overload for each operation name even when uncalled.
+   Overloads share one parametric operation name.
+3. **Capability audit in the existing claims report — implemented.** The
+   upstream `goosy check --claims` and `--claims-json` output includes
+   optional `uses`, `provide`/`provides`, capability call, and redirect
+   information. No separate report or CLI flag was added; existing claims
+   golden outputs remain unchanged when no capability metadata is present.
+4. **Actionable diagnostics — implemented.** Missing-capability errors
+   include the exact repair suggestion; unknown capabilities include an
+   edit-distance suggestion; conformance errors distinguish missing and
+   incompatible operations.
+
+Note: the upstream claims implementation (`--claims`, `--claims-json`,
+`--claims-since`, and the `effects` report) was already part of the Goosy
+baseline (`sync/goose-2026-12-30`, upstream `7c8d016b`), so this work extends
+that implementation rather than introducing a parallel system.
+
+**Exit criteria met:** design note; positive fixtures
+(`goosy_local_provide.goose`) and rejection fixtures covering local scope,
+conformance, suggestions, and duplicates; roundtrip/format verified; no
+generated-C changes; documentation updated.
 
 ## M2 — Refinement leverage (Under development)
 
@@ -135,26 +142,155 @@ soundness review showing non-constant values are never rejected by accident;
 fixtures for accepted/rejected constants and alias chains; docs updated.
 Runtime `.check` helpers and runtime traps remain outside this milestone.
 
-## M3 — Full effect polymorphism (Strategic, Deferred)
+## M3 — Full effect polymorphism (Under development)
 
 **Goal:** complete the deferred P3 direction if it can be expressed
 statically and monomorphized without runtime evidence.
 
-Candidate scope:
+Design note: [`goosy-m3-design.md`](goosy-m3-design.md).
 
-1. **Effect-set structural polymorphism.** Generic effect parameters or rows
-   with union/subset constraints, propagation through function values,
-   overloads, and tag dispatch, and directional subtyping matching the
-   existing `pure <: effectful` rule.
-2. **Static capability composition.** Compile-time composition of provider
-   namespaces (wrappers or multi-capability bindings) without layer objects,
-   state, dependency scheduling, or cleanup lifecycle.
-3. **Explicit and inferred boundary.** Keep explicit `uses` as the default
+Delivered first slice:
+
+1. **Effect parameters from generic function values — implemented.**
+   `fn apply<F>() uses { F }` expands `F` to the capabilities of the function
+   value bound to `F` at each instantiation, so pure callers need no
+   capability and effectful callers require/provide the bound function's
+   capabilities. Static `uses { Clock, F }` is the union; nested forwarding
+   through multiple generic helpers works. Covered by
+   `test/typing/goosy_effect_polymorphism.goose` and the effect-poly rejection
+   fixtures.
+2. **Static capability composition — implemented.** Lexical and local
+   `provide` with multiple bindings compose capabilities at compile time, and
+   named effect sets (`cap Io = { Clock, Fs };`) expand recursively in `uses`
+   or in one `provide` binding while checking every member's operation
+   conformance. No layer objects, state, or cleanup lifecycle exist. Covered
+   by `test/typing/goosy_effect_sets.goose` and effect-set rejection fixtures.
+
+Remaining/deferred:
+
+1. **Effect-set rows independent of generic function values.** Arbitrary row
+   variables with explicit union/subset constraints and effect-polymorphic
+   function types remain deferred.
+2. **Full effect inference for generic templates.** Current templates remain
+   explicit in `uses` and expand named effect parameters; no inferred hidden
+   authority.
+3. **Effect-aware multiple dispatch and coroutine effects.** Not implemented.
+4. **Explicit and inferred boundary.** Keep explicit `uses` as the default
    contract; any inference must be explainable and must not hide authority.
 
-Status is Deferred until a design note demonstrates that it stays within
-the zero-runtime invariant and the upstream-sync surface. Explicit handle
-patterns in P3 remain supported regardless of whether this milestone lands.
+## M4 — Capability interfaces and explicit operation contracts (Implemented)
+
+**Goal:** make the operation surface of a capability explicit, with static
+conformance against default implementations and provider namespaces, without
+adding a runtime trait dictionary.
+
+Design note: [`goosy-m4-design.md`](goosy-m4-design.md).
+
+Delivered scope:
+
+1. **Capability interfaces** — `cap Clock { fn now() -> u64; ... }` declares
+   operation signatures explicitly; parameter names are optional
+   documentation, overloads share one operation name, and multiple returns
+   use parentheses.
+2. **Interface-driven conformance** — `provide` checks targets against the
+   declared interface (including uncalled operations); default implementations
+   in the capability namespace must also match a declared operation. Bare
+   `cap Clock;` keeps the namespace convention.
+3. **Bundle composition** — interfaces and named effect sets compose; a
+   bundle `provide` runs interface conformance per member capability.
+4. **Zero runtime representation** — no vtable, dictionary, dispatch table, or
+   operation lookup is generated.
+
+**Exit criteria met:** positive fixture `goosy_capability_interfaces.goose`,
+rejection fixtures for missing/incompatible provider and default operation,
+roundtrip and format checks, documentation updated, all existing Goosy and
+Blood suites still pass.
+
+## M5 — Contextual contracts: function bounds and refinement contracts (Implemented)
+
+**Goal:** close the capability boundary at function-value types and
+interface contracts while preserving compile-time erasure.
+
+Design notes: [`goosy-m5-design.md`](goosy-m5-design.md) and
+[`goosy-capability-system-spec.md`](goosy-capability-system-spec.md).
+
+Delivered scope:
+
+1. **Contextual function bounds** — `F: fn(...) -> R uses { Clock }` on a
+   generic function parameter is a capability upper bound. At instantiation,
+   the bound value's effective capabilities must be a subset of the bound;
+   `uses { F }` still carries them polymorphically. Bound capabilities resolve
+   in the declaring namespace and support effect-set bundles.
+2. **Capability contract refinement** — refined scalar types in capability
+   interface operation parameters and returns are part of the contract.
+   Default implementations and `provide` targets must match the refinement
+   contract (not only the base scalar); call sites retain normal refinement
+   checks.
+3. **Synthesis of the capability-system research** — Declaration /
+   Requirement / Provision / Context roles, Capability vs Effect vs
+   Constraint vs Provenance separation, static `provide` scope rules,
+   verification properties, and the M6–M10 plan are documented in
+   `goosy-capability-system-spec.md`.
+
+**Exit criteria met:** contextual-bound and refined-contract positive and
+rejection fixtures, sample `45_goosy_context_contracts.goose`, roundtrip and
+format checks, all Goosy and Blood suites green.
+
+## Next stage: validation and admission-gated backlog
+
+The roadmap is deliberately contracted after M5. The goal is a small,
+orthogonal Capability System, not a large context type system. The rule is:
+
+> **Minimal Semantic Surface, Maximum Composability.**
+
+Only semantics that cannot be expressed by composing existing features and
+that has a real repeated use case should become a new language feature.
+Everything else belongs in sugar, compile-time transformation, static
+analysis, or tooling — and internal compiler analysis is not a language
+feature.
+
+### First: validate the existing core
+
+The next deliverable is validation, already started with M5 fixtures:
+
+1. Confirm `cap` / `uses` / `provide` plus function-type `uses` (contextual
+   bounds and refined interface contracts) cover higher-order callbacks,
+   trailing-block function values, generic forwarding, and local capability
+   replacement.
+2. M5 validation found and fixed one real gap: block function values now
+   participate in `uses { F }` expansion and contextual-bound checking, and
+   blocks inside local `provide` scopes redirect correctly.
+3. If further composition cases fail, fix only the minimal missing semantics
+   demonstrated by the failing case; do not pre-emptively add a subsystem.
+
+### Feature admission rule
+
+Every candidate feature must answer:
+
+1. **Inexpressibility** — can existing constructs not express this need?
+2. **Necessity** — is there a real, repeated use case, not only theory?
+3. **Orthogonality** — does it overlap existing feature responsibilities?
+4. **Reducibility** — can compile-time expansion or syntax sugar do it?
+5. **Cost reasonableness** — is the new semantic worth its checking,
+   diagnostics, maintenance, and compatibility cost?
+
+A feature that only saves a few lines is rejected unless repetition has
+caused a significant practical burden.
+
+### Candidate classification (no committed new milestones)
+
+| Class | Items |
+|---|---|
+| **Core semantics (kept)** | `cap`, `uses`, `provide`, function-type `uses` / contextual bounds, static resolution and erasure. |
+| **Sugar / compile-time expansion** | Capability bundles (`cap Io = { ... }`), bundle `provide`, future bundle union/alias shorthand, projection/forwarding written as ordinary capability interfaces first. |
+| **Compiler-internal analysis (not language features)** | Capability IR, call/capability graph, provenance, resolution-cycle detection, interface compatibility checks, static specialization/code dedup. Add only when driven by real diagnostics; initially missing-capability call-path explanation if needed. |
+| **Frozen / deferred** | Free effect-row variables, effect polymorphism as rows, implicit capability search, general constraint language, full typeclass/trait/derive, runtime algebraic handlers, type-level capability computation, full capture checking, general capability-set algebra/constraint solver, global inference. |
+
+Capability graph/provenance and escape safety are not separate language
+projects. With static `provide`, function-type `uses`, and no runtime
+capability handles, safety comes from function-type checking and static
+resolution; compiler analyses derive diagnostics from existing call data when
+a concrete diagnostic need appears.
 
 ## Deferred and non-goals
 
@@ -178,6 +314,8 @@ reason under Deferred or Non-goals instead of silently removing it.
 Related documents:
 
 - [`goosy.md`](goosy.md) — syntax, checking rules, and current limits;
+- [`goosy-capability-system-spec.md`](goosy-capability-system-spec.md) —
+  capability semantics, research synthesis, and verification properties;
 - [`goosy-beyond-goose.md`](goosy-beyond-goose.md) — what Goosy can enforce
   beyond Goose, with examples and trade-offs;
 - [`goosy-sync.md`](goosy-sync.md) — upstream merge constraints and conflict map;

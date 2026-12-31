@@ -1251,6 +1251,7 @@ inline Node *RangeExpr::Cp1(Inliner &inl) const {
 
 inline Node *Block::Cp1(Inliner &inl) const {
     auto c = inl.ast.New<Block>(line);
+    c->provides = provides;
     for (auto st : stmts) c->stmts.push_back(inl.Cp(st));
     if (tail) c->tail = inl.Cp(tail);
     return c;

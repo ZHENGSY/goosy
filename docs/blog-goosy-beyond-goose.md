@@ -259,7 +259,7 @@ values 12 6 2
 | 给标量领域概念命名并拦截坏常量 | Goosy `type ... where` |
 | 校验运行时输入、复杂关系或可变数据 | 普通 Goose 代码 / `requires`；refinement 只查常量 |
 
-其余仍然不做的部分：完整效果多态、运行时 refinement 检查、代数效应 handler 与 continuation、有状态 layer 生命周期。这些要么需要运行时表示，要么需要大幅扩展类型系统；Goosy 只采纳了能静态擦除的部分。
+其余仍然不做的部分：独立于泛型函数值的自由 effect-row 变量与效果多态函数类型、运行时 refinement 检查、代数效应 handler 与 continuation、有状态 layer 生命周期。这些要么需要运行时表示，要么需要更大的语义/类型系统扩展；Goosy 只采纳了能静态擦除的部分。
 
 ## 8. 复现
 
@@ -289,3 +289,19 @@ Goose 的价值是“无堆、可预测、零成本抽象”；Goosy 没有破�
 > **权限写进签名，实现由边界静态接线，领域不变量挂在类型名上。**
 
 对于使用者的直接收益是：代码审查能立刻看到权限边界；测试替换不必污染签名或改写全局状态；错误常量在编译期就被拦住。而对于运行时成本，所有这些都停在编译器前端。
+
+## 更新：现在 Goosy 能做到 Goose 2026.6 做不到或做起来不够优雅的事情
+
+能力系统已经从最初的三项演示继续扩展，新特性仍然保持“编译期可擦除、前端元数据”的边界：
+
+- **能力接口显式操作签名。** Goose 2026.6 有 `requires`/`ensures` 和 claims 来描述值与 abort 性质，但没有“声明一次能力接口，所有实现必须提供匹配操作”的静态接口契约。Goosy 现在支持 `cap Clock { fn now() -> u64; }`，即使 `provide` 目标从未被调用，也会检查每个操作是否存在且签名兼容。
+- **能力契约 refinement。** `type Port = u32 where ...` 可以出现在接口操作参数与返回值上；实现若写成普通 `u32`，就弱化了 `Port` 契约而被拒绝；通过默认或 `provide` 实现调用时仍保留 refinement 检查。Goose 的 `requires`/`ensures` 不能把可复用的命名标量契约挂到每个接口实现上。
+- **局部词法 `provide` 与命名效果集合。** `provide { Clock = Mock } { ... }` 把静态替换限制在块作用域，嵌套函数继承绑定；`cap Io = { Clock, Fs };` 定义可复用能力束，`provide { Io = MockIo }` 用同一实现命名空间绑定整个束并检查所有成员。Goose 2026.6 只能手传函数值或使用运行时开关，签名污染或运行时状态难以避免。
+- **效果多态泛型句柄。** `uses { F }` 在每次实例化时展开为 `F` 所绑定函数的能力集：纯函数可以直接调用 `apply(MockClock::now)`，而 `apply(SystemClock::now)` 需要 `Clock`。Goose 的泛型函数值携带类型，不携带能力需求。
+- **上下文函数约束。** `F: fn() -> u64 uses { Clock }` 给泛型函数参数加上能力上界，实例化时拒绝超出上界的函数值。由于 Goose 函数值是编译期实体，“上下文函数类型”在 Goose 里以这种零运行时、可检查的形式落地。
+- **能力审计接入 `--claims`。** Goosy 在现有 Goose `--claims` / `--claims-json` 报告中增加 `uses`、`provide`、能力调用与重定向信息，而不是另起报告。Goose 2026.6 的 `effects` 报告运行时效果（打印/线程/C 调用），无法回答“这个函数声明需要哪些权限、某个调用由哪次 `provide` 解析”。
+- **refinement 常量传播与诊断。** 不可变局部变量和常量表达式会传播到 refinement fit site；保守范围/布尔分析拒绝明显不可满足谓词，并对冗余/恒真谓词告警。Goose 的证明器处理 `requires`/`ensures` 与数组/abort 事实，不提供这种可复用标量领域别名。
+
+这些新特性同样没有引入堆、运行时字典、vtable、分派表、handler 帧、ABI 变更或运行时 refinement trap。Goosy 的强项是**静态能力/上下文契约与标量领域契约**；Goose 仍然更强于数组边界、长度与 abort 证明（`requires`/`ensures`、claims、`abortfree`/`checkfree`）。自由 effect-row 变量、能力代数/投影、能力图来源追踪与保守能力推断已列入 M6–M9 计划。
+
+教程见 [中文](tutorial-capabilities-zh.md) / [English](tutorial-capabilities-en.md)，能力系统语义与研究综述见 [`goosy-capability-system-spec.md`](goosy-capability-system-spec.md)。

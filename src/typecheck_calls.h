@@ -57,37 +57,208 @@ inline SFunction *GoosyCurrentFn(TypeCheck &tc) {
     return nullptr;
 }
 
+inline FnSpec *GoosySpecForFn(TypeCheck &tc, SFunction *sf) {
+    for (int i = (int)tc.frames.size() - 1; i >= 0; i--) {
+        auto &fr = tc.frames[(size_t)i];
+        if (!fr.isfunval && fr.sf == sf && fr.spec) return fr.spec;
+    }
+    return nullptr;
+}
+
+// A block function value has no SFunction declaration of its own. Collect the
+// capability requirements of its direct calls syntactically so `uses { F }`
+// and contextual bounds work for blocks as well as named functions. This is
+// a conservative over-approximation for callbacks: overloads union their
+// capabilities, and calls through values/unresolved paths are left to normal
+// checking.
+inline void GoosyCollectBlockCaps(TypeCheck &tc, const FunVal *fv, FnSpec *env,
+                                  vector<string> &out, set<string> &seen,
+                                  vector<string> &unresolved) {
+    if (!fv || !fv->body) return;
+    string_view usens = env && env->sf ? env->sf->ns : string_view();
+    set<const Node *> visited;
+    function<void(const Node *)> walk = [&](const Node *n) {
+        if (!n || !visited.insert(n).second) return;
+        if (auto c = Is<Call>(n)) {
+            if (auto id = Is<Ident>(c->callee)) {
+                const auto &cands = tc.ast.LookupFunctions(id->name, id->ns.empty() ? usens : id->ns);
+                for (auto sf : cands) {
+                    for (auto &u : sf->caps) {
+                        if (u.name.empty()) continue;
+                        if (u.effectvar) {
+                            if (find(unresolved.begin(), unresolved.end(), string(u.name)) ==
+                                unresolved.end())
+                                unresolved.push_back(string(u.name));
+                        } else if (seen.insert(string(u.name)).second) {
+                            out.push_back(string(u.name));
+                        }
+                    }
+                }
+            }
+        }
+        n->Children(walk);
+    };
+    walk(fv->body);
+}
+
+// Collects the effective capability set of a function in a specialization
+// context. Static uses entries are added directly; an effect-variable entry
+// (`uses { F }`) expands to the capabilities of the function value bound to
+// the generic parameter F. If no binding is available, `unresolved` records
+// the parameter name.
+inline void GoosyCollectFnCaps(TypeCheck &tc, SFunction *sf,
+                               const vector<pair<string_view, FnValBind>> *fnvals,
+                               vector<string> &out, set<string> &seen,
+                               set<SFunction *> &active, vector<string> &unresolved) {
+    if (!sf || !active.insert(sf).second) return;
+    auto add = [&](string_view name) {
+        if (name.empty()) return;
+        if (seen.insert(string(name)).second) out.push_back(string(name));
+    };
+    for (auto &u : sf->caps) {
+        if (u.name.empty()) continue;
+        if (!u.effectvar) {
+            add(u.name);
+            continue;
+        }
+        const FnValBind *fb = nullptr;
+        if (fnvals)
+            for (auto &[n, f] : *fnvals)
+                if (n == u.name) { fb = &f; break; }
+        if (!fb) {
+            if (find(unresolved.begin(), unresolved.end(), string(u.name)) == unresolved.end())
+                unresolved.push_back(string(u.name));
+            continue;
+        }
+        auto addTarget = [&](SFunction *t) {
+            if (!t) return;
+            GoosyCollectFnCaps(tc, t, nullptr, out, seen, active, unresolved);
+        };
+        if (fb->set && !fb->set->empty()) {
+            for (auto t : *fb->set) addTarget(t);
+        } else if (fb->named) {
+            addTarget(fb->named);
+        } else if (fb->fv) {
+            GoosyCollectBlockCaps(tc, fb->fv, fb->env, out, seen, unresolved);
+        }
+    }
+    active.erase(sf);
+}
+
 inline bool GoosyHasCap(TypeCheck &tc, string_view cap) {
-    for (auto f = GoosyCurrentFn(tc); f; f = f->outer)
-        for (auto &u : f->caps)
-            if (u.name == cap) return true;
+    for (auto f = GoosyCurrentFn(tc); f; f = f->outer) {
+        auto spec = GoosySpecForFn(tc, f);
+        vector<string> eff, unresolved;
+        set<string> seen;
+        set<SFunction *> active;
+        GoosyCollectFnCaps(tc, f, spec ? &spec->fnvals : nullptr,
+                           eff, seen, active, unresolved);
+        for (auto &c : eff)
+            if (c == cap) return true;
+    }
     return false;
 }
 
 inline string_view GoosyProvidedImpl(TypeCheck &tc, string_view cap) {
     string_view fallback;
-    for (auto f = GoosyCurrentFn(tc); f; f = f->outer) {
-        for (auto &p : f->provides) {
+    auto scanList = [&](const vector<CapProvide> &ps) -> string_view {
+        for (size_t i = ps.size(); i-- > 0;) {
+            auto &p = ps[i];
             if (p.cap == cap) return p.impl;
             // A call names the capability's namespace (`Clock::now`), while
             // the declaration may live in another namespace (`X::Clock`).
             if (SplitName(p.cap, string_view()).leaf == cap && fallback.empty())
                 fallback = p.impl;
         }
+        return {};
+    };
+    for (size_t i = tc.localprovides.size(); i-- > 0;) {
+        auto &p = tc.localprovides[i];
+        if (p.cap == cap) return p.impl;
+        if (SplitName(p.cap, string_view()).leaf == cap && fallback.empty())
+            fallback = p.impl;
+    }
+    for (auto f = GoosyCurrentFn(tc); f; f = f->outer) {
+        if (auto impl = scanList(f->inheritedprovides); !impl.empty()) return impl;
+        if (auto impl = scanList(f->provides); !impl.empty()) return impl;
     }
     return fallback;
 }
 
-inline void GoosyCheckCallCaps(TypeCheck &tc, Node *at, SFunction *callee) {
+inline void GoosyCheckGenericFnBounds(TypeCheck &tc, Node *at, SFunction *callee,
+                                      const vector<pair<string_view, FnValBind>> *fnvals) {
+    if (!callee || !fnvals) return;
+    for (auto &g : callee->generics) {
+        if (!g.bound || g.bound->kind != TY_FN || g.bound->fn->caps.empty()) continue;
+        const FnValBind *fb = nullptr;
+        for (auto &[n, f] : *fnvals)
+            if (n == g.name) { fb = &f; break; }
+        if (!fb) continue;
+        vector<string> actual, unresolved;
+        set<string> seen;
+        set<SFunction *> active;
+        auto addTarget = [&](SFunction *t) {
+            if (t) GoosyCollectFnCaps(tc, t, nullptr, actual, seen, active, unresolved);
+        };
+        if (fb->set && !fb->set->empty()) {
+            for (auto t : *fb->set) addTarget(t);
+        } else if (fb->named) {
+            addTarget(fb->named);
+        } else if (fb->fv) {
+            GoosyCollectBlockCaps(tc, fb->fv, fb->env, actual, seen, unresolved);
+        }
+        if (!unresolved.empty()) {
+            tc.Error(at, cat("function value passed to ", g.name,
+                             " has an unresolved effect parameter ", unresolved[0]));
+            return;
+        }
+        set<string_view> bound;
+        for (auto &u : g.bound->fn->caps) bound.insert(u.name);
+        for (auto &cap : actual) {
+            if (bound.count(string_view(cap))) continue;
+            string bstr;
+            for (size_t i = 0; i < g.bound->fn->caps.size(); i++) {
+                if (i) bstr += ", ";
+                bstr += string(g.bound->fn->caps[i].name);
+            }
+            tc.Error(at, cat("function value passed to ", g.name, " uses capability ", cap,
+                             ", which exceeds its bound uses { ", bstr, " }"));
+            return;
+        }
+    }
+}
+
+inline void GoosyCheckCallCaps(TypeCheck &tc, Node *at, SFunction *callee,
+                               const vector<pair<string_view, FnValBind>> *fnvals = nullptr) {
     if (!callee) return;
-    for (auto &u : callee->caps) {
-        if (u.name.empty() || GoosyHasCap(tc, u.name)) continue;
-        if (!GoosyProvidedImpl(tc, u.name).empty()) continue;
-        auto cur = GoosyCurrentFn(tc);
-        tc.Error(at, cat("call to ", callee->qname, " requires capability ", u.name,
+    auto cur = GoosyCurrentFn(tc);
+    vector<string> caps, unresolved;
+    set<string> seen;
+    set<SFunction *> active;
+    GoosyCollectFnCaps(tc, callee, fnvals, caps, seen, active, unresolved);
+    if (!unresolved.empty()) {
+        string msg = cat("call to ", callee->qname,
+                         ": uses references effect parameter ", unresolved[0],
+                         ", which is not bound to a function value in this instantiation");
+        tc.Error(at, msg);
+        return;
+    }
+    for (auto &capname : caps) {
+        bool declared = GoosyHasCap(tc, capname);
+        auto impl = GoosyProvidedImpl(tc, capname);
+        string via = declared ? "uses" : !impl.empty() ? cat("provide ", capname, " = ", impl) : "missing";
+        tc.ast.capauditcalls.push_back({ cur, string(callee->qname), capname, via, at->line });
+        if (declared || !impl.empty()) continue;
+        string msg = cat("call to ", callee->qname, " requires capability ", capname,
                          ", which is not declared in the uses of ",
                          cur ? cur->qname : string_view("the global initializer"),
-                         " and not provided here"));
+                         " and not provided here");
+        if (cur)
+            Append(msg, "; add ", capname, " to the uses of ", cur->qname, " or provide { ",
+                   capname, " = <Impl> } in an enclosing scope");
+        else
+            Append(msg, "; declare it in an enclosing function's uses or provide it in an enclosing scope");
+        tc.Error(at, msg);
     }
 }
 
@@ -106,6 +277,9 @@ inline void GoosyRedirectProvidedCall(TypeCheck &tc, Call *c, Ident *id,
         tc.Error(c, cat("provide: implementation namespace ", impl,
                         " has no function ", ref.leaf, " for capability operation ",
                         id->name));
+    else
+        tc.ast.capauditredirects.push_back(
+            { GoosyCurrentFn(tc), string(ref.ns), string(impl), string(ref.leaf), c->line });
     cands.assign(repl.begin(), repl.end());
 }
 
@@ -559,7 +733,8 @@ inline Val TypeCheck::ResolveCall(Call *c, vector<SFunction *> &cands, FnSpec *e
         if (converting.size() > 1) ambiguous(converting);
         best = converting[0];
     }
-    GoosyCheckCallCaps(*this, c, best.sf);
+    GoosyCheckGenericFnBounds(*this, c, best.sf, &best.fnvals);
+    GoosyCheckCallCaps(*this, c, best.sf, &best.fnvals);
     // A coroutine, which a call from another coroutine's body runs to its
     // end: the call is restated as the frame it starts and resumes
     // (CheckCoroCall), and checked from where it began.
@@ -1564,7 +1739,8 @@ inline Val TypeCheck::TryDispatch(Call *c, vector<SFunction *> &cands, FnSpec *e
         if (byref && mi.paramtypes[found]->kind != TY_REF && HoldsPlainRef(vt))
             armvals[found] = DecayRef(armvals[found]);
         RestoreFlow(argsflow);
-        GoosyCheckCallCaps(*this, c, mi.sf);
+        GoosyCheckGenericFnBounds(*this, c, mi.sf, &mi.fnvals);
+        GoosyCheckCallCaps(*this, c, mi.sf, &mi.fnvals);
         auto spec = GetOrCreateSpec(mi, armvals, c);
         if (linearused && (spec->fillslinear || spec->inprogress)) NoteLinearFill(c);
         ApplyCalleeShrinks(c, spec, armvals, name, argnodes);

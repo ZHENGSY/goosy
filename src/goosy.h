@@ -28,6 +28,35 @@ inline string RValText(const RVal &v) {
     return cat(v.i);
 }
 
+inline size_t GoosyEditDistance(string_view a, string_view b) {
+    vector<size_t> prev(b.size() + 1), cur(b.size() + 1);
+    for (size_t j = 0; j <= b.size(); j++) prev[j] = j;
+    for (size_t i = 1; i <= a.size(); i++) {
+        cur[0] = i;
+        for (size_t j = 1; j <= b.size(); j++) {
+            auto sub = prev[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1);
+            cur[j] = std::min({ prev[j] + 1, cur[j - 1] + 1, sub });
+        }
+        prev.swap(cur);
+    }
+    return prev[b.size()];
+}
+
+inline string GoosyCapSuggestion(const Ast &ast, string_view written) {
+    string best;
+    size_t bestd = 3;
+    for (auto c : ast.capdecls) {
+        for (string_view cand : { c->name, c->qname }) {
+            auto d = GoosyEditDistance(written, cand);
+            if (d < bestd) {
+                bestd = d;
+                best = string(cand);
+            }
+        }
+    }
+    return best.empty() ? string() : cat("; did you mean ", best, "?");
+}
+
 // Whether n is a predicate the Goosy refinement evaluator understands.
 // `why` receives a short reason when it is not.
 inline bool GoosyValidateRefinement(const Node *n, string &why) {

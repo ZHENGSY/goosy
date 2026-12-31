@@ -13,9 +13,11 @@ questions for each Goosy extension:
 2. Where Goose can already achieve the same result, what becomes more direct
    or less error-prone in Goosy?
 
-The comparison is limited to Goosy's extensions: capability contracts
-(`cap`, `uses`), static provision (`provide`), explicit capability handles,
-and scalar refinement aliases (`where`). Goose's own contracts, proofs,
+The comparison covers Goosy's extensions: capability contracts
+(`cap`, `uses`), capability interfaces and contract refinement, static
+provision (`provide`, local blocks, effect sets), explicit and
+effect-polymorphic handles, contextual function bounds, claims-integrated
+audit, and scalar refinement aliases (`where`). Goose's own contracts, proofs,
 linear handles, and memory model are unchanged and are still the right tool
 for their jobs.
 
@@ -290,6 +292,29 @@ real 106 mock 14
 handle 100 7 7
 values 12 6 2
 ```
+
+## 5.1 Capability system update (M1–M5)
+
+After the initial P0–P3 contracts, Goosy added the following capabilities.
+None of them is expressible directly in Goose 2026.6's value/abort contract
+system, and all remain compile-time-only and erased before code generation:
+
+| Capability | Goosy syntax/mechanism | Why Goose 2026.6 does not cover it |
+|---|---|---|
+| Local lexical provision | `provide { Cap = Impl } { ... }` | Goose has no capability/namespace redirection; mocks require threaded function values or runtime switches. |
+| Operation conformance | Interface/namespace operation checks even when uncalled | Goose `requires`/`ensures` describe value properties, not provider namespace operation completeness. |
+| Claims-integrated audit | `uses`/`provide`/capability calls in `--claims` and `--claims-json` | Goose claims report runtime `effects` (prints, threads, C calls) and abort facts, not declared authority or lexical provider resolution. |
+| Named effect sets | `cap Io = { Clock, Fs };` and bundle `provide` | No capability set algebra or bundled provider binding in Goose 2026.6. |
+| Effect-polymorphic handles | `fn apply<F>() uses { F }` expands per instantiation | Goose generic function values carry types, not capability requirements. |
+| Capability interfaces | `cap Clock { fn now() -> u64; }` | No static trait/interface operation contract attached to authority declarations in Goose; no runtime dictionary is added either. |
+| Contract refinement | refined types on interface operation parameters/returns | Refined named scalar contracts are not part of Goose provider conformance; implementations cannot silently weaken `Port` to `u32`. |
+| Contextual function bounds | `F: fn(...) -> R uses { Clock }` | Goose function type bounds are documentation only; Goosy enforces the capability upper bound at instantiation. |
+
+Remaining planned stages (M6–M10) are documented in
+[`goosy-capability-system-spec.md`](goosy-capability-system-spec.md) and
+[`goosy-roadmap.md`](goosy-roadmap.md): capability graph/provenance,
+finite algebra/projection, conservative inference, effect-row research, and
+ergonomics.
 
 ## 6. When to use Goose contracts instead
 
