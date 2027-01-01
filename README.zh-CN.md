@@ -140,7 +140,14 @@ Goosy 刻意**没有**实现的部分：
   `src/ast.h`、`src/parser.h`、`src/resolve.h`、`src/goosy.h`、
   `src/typecheck_exprs.h`、`src/typecheck_calls.h` 与 `src/main.cpp`。
 - `docs/goosy.md` — Goosy 特性参考与实现映射。
+- `docs/tutorial-capabilities-en.md` / `docs/tutorial-capabilities-zh.md` —
+  含高级规则与使用场景的中英文能力教程。
+- `docs/goosy-in-y-minutes-en.md` / `docs/goosy-in-y-minutes-zh.md` —
+  中英文精简版“Lean Goosy in Y minutes”导览。
 - `docs/goosy-roadmap.md` — 路线图、里程碑、验收标准与明确非目标。
+- `docs/goosy-compiler-tech-selection.md` 与
+  `docs/goosy-compiler-semantic-contract.md` — 编译器架构选型、HIR/Core IR/
+  Semantic Facts 计划与跨层语义契约。
 - `docs/goosy-m2-design.md` — M2 研究、可靠性边界、已交付的细化改进与推迟项。
 - `docs/goosy-beyond-goose.md` — Goosy 能做到或强制约束而 Goose 不能的内容，含并排示例与限制。
 - `docs/blog-scala-blood-goosy.md` — 关于 Goosy 能力与细化背后 Scala/Blood 思想的技术博客，以及刻意舍弃的部分。

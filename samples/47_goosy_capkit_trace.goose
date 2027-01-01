@@ -26,5 +26,5 @@ fn main() uses Clock {
     print(real, " ", fake, " ", capkit::count());
     var rep: u8[>..] = [];
     capkit::report(rep);
-    print(rep[..]);
+    print(rep[..rep.len - 1]);
 }

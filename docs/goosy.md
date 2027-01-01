@@ -629,6 +629,20 @@ research synthesis and M6–M10 plan.
   primitives (`packages/prob`).
 - `samples/51_goosy_variant_patterns.goose` — existing Goose `enum` + `match`
   covering closed variants, exhaustive matching and nested matching.
+- `samples/52_goosy_capabilities_uses.goose` through
+  `samples/66_goosy_refinement_trust_boundary.goose` — one focused runnable
+  sample per capability/refinement feature: capabilities and `uses`, scalar
+  refinements, header/local `provide`, lexical provision boundary, explicit
+  handles, effect polymorphism (`uses F`), capability interfaces with refined
+  contracts, capability bundles, contextual bounds, namespaced capabilities,
+  coroutine/defer/linear/thread capability composition, and the refinement
+  trust boundary.
+- `samples/67_goosy_showcase.goose` — a complete deployment-harness example
+  combining interfaces, refined contracts, bundles, header/local `provide`,
+  lexical boundaries, effect-polymorphic and contextual wrappers, `defer`, and
+  `capkit` tracing with deterministic mocks.
+- `docs/goosy-in-y-minutes-en.md` and `docs/goosy-in-y-minutes-zh.md` — a
+  compact bilingual "Lean Goosy in Y minutes" tour.
 - `packages/logic/` and `packages/prob/` — ordinary Goose packages for
   library-level DSL engines.
 - `docs/goosy-ir-dsl-design.md` and `docs/goosy-variant-patterns-assessment.md`

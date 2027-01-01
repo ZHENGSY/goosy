@@ -276,8 +276,15 @@ than a runtime-handler equivalence.
   `src/goosy.h`, `src/typecheck_exprs.h`, `src/typecheck_calls.h`, and
   `src/main.cpp`.
 - `docs/goosy.md` — Goosy feature reference and implementation map.
+- `docs/tutorial-capabilities-en.md` / `docs/tutorial-capabilities-zh.md` —
+  bilingual capability tutorial with advanced rules and scenarios.
+- `docs/goosy-in-y-minutes-en.md` / `docs/goosy-in-y-minutes-zh.md` — compact
+  bilingual "Lean Goosy in Y minutes" tour.
 - `docs/goosy-roadmap.md` — roadmap, milestones, exit criteria, and
   explicit non-goals.
+- `docs/goosy-compiler-tech-selection.md` and
+  `docs/goosy-compiler-semantic-contract.md` — compiler architecture selection,
+  HIR/Core IR/Semantic Facts plan, and cross-layer semantic contract.
 - `docs/goosy-m2-design.md` — M2 research, soundness boundary, shipped
   refinement improvements, and deferred items.
 - `docs/goosy-beyond-goose.md` — what Goosy can enforce or express that
@@ -302,6 +309,11 @@ than a runtime-handler equivalence.
 - `samples/37_blood_memfs_defer.goose` through
   `samples/44_blood_nested_layers.goose` — Blood 0.0.27 example
   adaptations verified against actual Blood output.
+- `samples/52_goosy_capabilities_uses.goose` through
+  `samples/66_goosy_refinement_trust_boundary.goose` — one focused runnable
+  sample per capability/refinement feature, plus
+  `samples/67_goosy_showcase.goose` combining most features in one deployment
+  harness.
 - Upstream Goose docs (`docs/tutorial.md`, `docs/reference.md`,
   `docs/goose_spec.md`, `docs/stdlib.md`, `bench/`, `stdlib/`) describe
   the inherited language.

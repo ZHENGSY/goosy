@@ -10,5 +10,5 @@ fn main() {
     let sum = prob::normalize(weights);
     let after = prob::weighted_mean(weights[..], values[..]);
     let beta_mean = prob::beta_posterior_mean(2.0, 2.0, 3, 1);
-    print(post, " ", before, " ", sum, " ", after, " ", beta_mean, "\n");
+    print(post, " ", before, " ", sum, " ", after, " ", beta_mean);
 }

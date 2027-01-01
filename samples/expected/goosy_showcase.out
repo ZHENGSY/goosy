@@ -1,0 +1,12 @@
+prod 1012 test true strategies 1000 42
+local 84 prod_again 1001 port 8080 clock 42
+Clock::now TestNs
+Fs::write TestNs
+Net::connect TestNs
+Clock::now TestNs
+Clock::now TestNs
+Clock::now TestNs
+Clock::now TestNs
+Clock::now TestNs
+
+cleanup events 8

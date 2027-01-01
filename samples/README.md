@@ -125,6 +125,22 @@ run as part of the test suite.
 | [49_goosy_logic_package](49_goosy_logic_package.goose) | Logic/Datalog-style package example: fixed binary relation facts, fixed-point transitive closure, and neighbour queries via ordinary package code. |
 | [50_goosy_prob_package](50_goosy_prob_package.goose) | Probability package example: posterior update, weight normalization, weighted mean and Beta posterior mean with fixed-size values. |
 | [51_goosy_variant_patterns](51_goosy_variant_patterns.goose) | Existing Goose `enum` + `match` already covers closed variants, inline payloads, exhaustiveness and nested matching via explicit nested matches. |
+| [52_goosy_capabilities_uses](52_goosy_capabilities_uses.goose) | Capability declarations and `uses` authority contracts: declaring required capabilities, chaining calls, and rejecting an undeclared capability call at compile time. |
+| [53_goosy_refinements](53_goosy_refinements.goose) | Scalar refinement types with `where`: chained predicates, constant fit-site checks, and unchanged scalar runtime layout. |
+| [54_goosy_provide](54_goosy_provide.goose) | Static provision: function-header `provide` for a body and local `provide { ... } { ... }` for a lexical scope, with no runtime dispatch. |
+| [55_goosy_lexical_provision_boundary](55_goosy_lexical_provision_boundary.goose) | Lexical Provision Boundary: direct calls and nested functions are redirected, a separately checked top-level helper keeps its binding, and the outer binding is restored after the block. |
+| [56_goosy_explicit_handles](56_goosy_explicit_handles.goose) | Explicit capability handles as generic function-value parameters chosen by the caller, with no implicit search or runtime dictionary. |
+| [57_goosy_effect_polymorphism](57_goosy_effect_polymorphism.goose) | Effect-polymorphic generic handles (`uses F`): per-instantiation capability expansion, pure vs capability-using callers, and nested wrappers. |
+| [58_goosy_capability_interfaces](58_goosy_capability_interfaces.goose) | Capability interfaces with refined parameter/return contracts checked through default and provided implementations. |
+| [59_goosy_capability_bundles](59_goosy_capability_bundles.goose) | Named capability bundles: nested/order-independent normalization, bundle `provide` conformance expansion, and composite requirements. |
+| [60_goosy_contextual_bounds](60_goosy_contextual_bounds.goose) | Contextual function bounds (`F: fn() uses Clock -> u64`) with named and trailing-block function values under the same capability bound. |
+| [61_goosy_namespaced_capabilities](61_goosy_namespaced_capabilities.goose) | Namespaced capabilities using qualified `ns::Cap::op(...)` names in declarations, calls, and `uses`. |
+| [62_goosy_coro_capability](62_goosy_coro_capability.goose) | Coroutine bodies checking declared `uses` and propagating requirements through construction and `resume`. |
+| [63_goosy_defer_capability](63_goosy_defer_capability.goose) | Capability calls in `defer` bodies following the enclosing function's `uses`. |
+| [64_goosy_linear_capability](64_goosy_linear_capability.goose) | Linear handle consumption composed with capability requirements in the same function. |
+| [65_goosy_thread_capability](65_goosy_thread_capability.goose) | `thread_fn` capability requirements checked at `thread_spawn` against the spawning function's authority (native build; JIT skips threads). |
+| [66_goosy_refinement_trust_boundary](66_goosy_refinement_trust_boundary.goose) | Refinement trust boundary: compile-time constant checks vs accepted runtime/capability values, and explicit runtime validation for untrusted input. |
+| [67_goosy_showcase](67_goosy_showcase.goose) | A complete deployment harness combining capability interfaces, refined contracts, bundles, header/local provide, lexical boundaries, effect-polymorphic and contextual wrappers, `defer`, and `capkit` tracing. |
 
 ## Blood 0.0.27 example adaptations
 

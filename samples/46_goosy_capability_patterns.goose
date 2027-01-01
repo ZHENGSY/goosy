@@ -40,5 +40,5 @@ fn main() uses Full, ReadOnlyFs {
         mock = ReadOnlyFs::read(5);
     }
     let r = Reader { fd: 5 };
-    print(real, " ", mock, " ", r.twice(), " ", wider(), " ", Clock::now(), "\n");
+    print(real, " ", mock, " ", r.twice(), " ", wider(), " ", Clock::now());
 }
