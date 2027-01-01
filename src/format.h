@@ -1,4 +1,4 @@
-// Goose compiler — `goose format`: rewrites a Goose file in the standard
+// Goosy compiler — `goosy format`: rewrites a Goosy file in the standard
 // layout. The author's line breaks stay; indentation, the spaces between
 // tokens, blank lines, trailing whitespace and the final newline are
 // normalized, a list whose closing bracket starts a line gets a trailing
@@ -977,7 +977,7 @@ inline bool WriteFormatted(const string &path, const string &text) {
     return ok;
 }
 
-// The files `goose format dir` formats: the .goose files under it, sorted,
+// The files `goosy format dir` formats: the .goose files under it, sorted,
 // leaving out directories whose names start with a dot and build trees (a
 // directory holding a CMakeCache.txt), whose files are copies.
 inline bool FormatFilesUnder(const string &dir, vector<string> &files) {
@@ -1004,7 +1004,7 @@ inline bool FormatFilesUnder(const string &dir, vector<string> &files) {
     return true;
 }
 
-// `goose format [--check] [path...]`, or `goose format [-]` for standard
+// `goosy format [--check] [path...]`, or `goosy format [-]` for standard
 // input. Exits with 0 where every file is formatted (or now is), 1 where
 // --check found one that is not, and 2 on any error, which wins.
 inline int RunFormat(const vector<string> &args) {
@@ -1015,7 +1015,7 @@ inline int RunFormat(const vector<string> &args) {
         else if (a == "--verify") verify = true;
         else if (a == "-") usestdin = true;
         else if (a.size() > 1 && a[0] == '-') {
-            fprintf(stderr, "goose format takes --check, files and directories, or - for standard "
+            fprintf(stderr, "goosy format takes --check, files and directories, or - for standard "
                             "input, not %s\n", a.c_str());
             return 2;
         } else {
@@ -1023,11 +1023,11 @@ inline int RunFormat(const vector<string> &args) {
         }
     }
     if (usestdin && !paths.empty()) {
-        fprintf(stderr, "goose format -: standard input is the only input, with no files\n");
+        fprintf(stderr, "goosy format -: standard input is the only input, with no files\n");
         return 2;
     }
     if (check && verify) {
-        fprintf(stderr, "goose format takes --check or --verify, not both\n");
+        fprintf(stderr, "goosy format takes --check or --verify, not both\n");
         return 2;
     }
     auto report = [](const string &name, const FormatResult &res) {
@@ -1118,7 +1118,7 @@ inline int RunFormat(const vector<string> &args) {
             code = 2;
         }
     }
-    if (verify) printf("goose format --verify: %d file(s) verified, %d skipped\n", verified, skipped);
+    if (verify) printf("goosy format --verify: %d file(s) verified, %d skipped\n", verified, skipped);
     return output_status(code);
 }
 

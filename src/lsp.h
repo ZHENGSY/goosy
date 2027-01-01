@@ -1,4 +1,4 @@
-// Goose compiler — `goose lsp`, the language server
+// Goosy compiler — `goosy lsp`, the language server
 // (docs/implementation.md §12): the worker that takes the editor's messages from
 // the transport, keeps the workspace, analyzes a root once its changes
 // have settled, and answers the requests from the latest analyses.
@@ -134,7 +134,7 @@ struct Server {
         j.EndObject();
         j.Key("serverInfo");
         j.BeginObject();
-        j.Member("name", "goose");
+        j.Member("name", "goosy");
         j.Member("version", RuntimeVersion());
         j.EndObject();
         j.EndObject();
@@ -211,7 +211,7 @@ struct Server {
             if (auto td = p.Get("textDocument")) ws.Close(JsonStr(td->Get("uri")));
         } else if (method == "workspace/didChangeConfiguration") {
             auto settings = p.Get("settings");
-            ws.Configure(settings ? settings->Get("goose") : nullptr);
+            ws.Configure(settings ? settings->Get("goosy") : nullptr);
         } else if (method == "workspace/didChangeWatchedFiles") {
             if (auto changes = p.Get("changes"); changes && changes->kind == Json::ARRAY)
                 for (auto &c : changes->arr) {
@@ -276,7 +276,7 @@ struct Server {
             if (r == 2) RespondError(m, -32603, error);
             else Respond(m, [&](JsonOut &j) { if (r) j.Raw(edits.s); return r == 1; });
         } else if (!m.id.empty()) {
-            RespondError(m, -32601, cat("goose lsp does not handle ", method));
+            RespondError(m, -32601, cat("goosy lsp does not handle ", method));
         }
         return true;
     }
@@ -299,12 +299,12 @@ struct Server {
     }
 };
 
-// `goose lsp [--stdlib dir]`, or `goose lsp --probe`.
+// `goosy lsp [--stdlib dir]`, or `goosy lsp --probe`.
 inline int RunLsp(const string &exe, const vector<string> &args) {
     string stdlib;
     for (size_t i = 0; i < args.size(); i++) {
         if (args[i] == "--probe") {
-            printf("goose lsp %s\n", LSP_VERSION);
+            printf("goosy lsp %s\n", LSP_VERSION);
             return 0;
         }
         if (args[i] == "--stdlib" && i + 1 < args.size()) {
@@ -314,7 +314,7 @@ inline int RunLsp(const string &exe, const vector<string> &args) {
         // The one transport there is, which clients (vscode-languageclient
         // among them) name when they start a server on stdio.
         if (args[i] == "--stdio") continue;
-        fprintf(stderr, "goose lsp takes --probe, --stdio or --stdlib dir, not %s\n", args[i].c_str());
+        fprintf(stderr, "goosy lsp takes --probe, --stdio or --stdlib dir, not %s\n", args[i].c_str());
         return 1;
     }
     SetBinaryStdio();

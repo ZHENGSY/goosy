@@ -1,4 +1,4 @@
-// Goose compiler — the language server's workspace
+// Goosy compiler — the language server's workspace
 // (docs/implementation.md §12): the documents the editor has open, served to the
 // compiler before the disk; the roots, which are the programs analyzed
 // (the entry files the editor configured, and the open files none of
@@ -497,7 +497,7 @@ struct Workspace {
         if (where.fileidx != fileidx) where = DiagLoc { fileidx, 1, 0, 0, 0 };
         WriteRangeOf(j, where, files[(size_t)fileidx].text);
         j.Member("severity", (int64_t)(d.warning ? 2 : 1));
-        j.Member("source", "goose");
+        j.Member("source", "goosy");
         // The related lines at no known place stay part of the message.
         auto message = d.message;
         for (auto &r : d.related)
@@ -583,7 +583,7 @@ struct Workspace {
                 j.Key("range");
                 j.Raw("{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":0}}");
                 j.Member("severity", (int64_t)(d->warning ? 2 : 1));
-                j.Member("source", "goose");
+                j.Member("source", "goosy");
                 j.Member("message", d->message);
                 j.EndObject();
                 diags.push_back({ j.s, j.s.size() });
