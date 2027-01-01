@@ -55,6 +55,7 @@
 #include "buildfile.h"
 #include "json.h"
 #include "claims.h"
+#include "goosy_hir.h"
 #include "claims_since.h"
 #include "codegen_debugmap.h"
 #include "toolchain.h"
@@ -852,6 +853,8 @@ R"(  --stats               Print what the compile did: the declarations parsed,
   --claims-since file   Compare with an earlier report of --claims-json: what
                         was proven then and is not now, and what a function
                         may do now that it could not.
+  --hir-json            Emit Goosy Typed HIR and Semantic Facts as JSON
+                        (compiler-internal P0.2 adapter slice).
   --simd-report         Report how each simd for was lowered to lanes, or why not.
   --specs               Print the specializations of each function.
 )";
@@ -1657,7 +1660,7 @@ int Main(int argc, char **argv) {
     auto nobce = false, bcetest = false, bcelines = false, norfcheck = false;
     auto reverseindep = false;
     auto simdreport = false;
-    auto claims = false, claimsjson = false;
+    auto claims = false, claimsjson = false, hirjson = false;
     string claimssince;
     // --simd: the instruction-set level the program is built for and the
     // highest it has versions for (ParseSimdLevels).
@@ -1733,6 +1736,7 @@ int Main(int argc, char **argv) {
         else if (arg == "--simd-report") simdreport = true;
         else if (arg == "--claims") claims = true;
         else if (arg == "--claims-json") claims = claimsjson = true;
+        else if (arg == "--hir-json") hirjson = true;
         else if (arg == "--claims-since") {
             if (i + 1 >= argc || !*argv[i + 1]) {
                 fprintf(stderr, "--claims-since takes a file that --claims-json wrote\n");
@@ -1995,8 +1999,12 @@ int Main(int argc, char **argv) {
                         "--dump-file, --jit or program arguments\n");
         return 1;
     }
+    if (hirjson && claimsjson) {
+        fprintf(stderr, "--hir-json and --claims-json write separate JSON reports; run them separately\n");
+        return 1;
+    }
     // Reserve stdout for program output or JSON when either is requested.
-    auto msgs = jit || jsondiag || claimsjson ? stderr : stdout;
+    auto msgs = jit || jsondiag || claimsjson || hirjson ? stderr : stdout;
     auto claimsout = (jit && !nocgen) || jsondiag ? stderr : stdout;
     // The file being compiled, the C file it goes to, if any, and the
     // --include headers as that C file names them.
@@ -2106,6 +2114,19 @@ int Main(int argc, char **argv) {
         if (splitn == 1 || !ast.errors.empty()) prepareoutputs();
         // The checker reported the errors it went on past, root by root.
         if (!ast.errors.empty()) return 1;
+        // Goosy P0.2 HIR Adapter + Semantic Facts slice: read the compiler's
+        // already determined semantics without disturbing Optimizer/CodeGen.
+        if (hirjson) {
+            vector<string> herrors;
+            string hs = GoosyHirJson(ast, herrors);
+            if (!herrors.empty()) {
+                string m = "Goosy HIR validation failed:";
+                for (auto &e : herrors) Append(m, "\n  ", e);
+                throw CompileError { m };
+            }
+            fputs(hs.c_str(), claimsout);
+            if (nocgen) return 0;
+        }
         if (optlevel < 0) optlevel = debuginfo ? 0 : DEFAULTOPTLEVEL;
         map<FnSpec *, BCE::Effects> written;
         if (!nobce) written = BCE::RefuteAll(ast);

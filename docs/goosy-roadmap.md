@@ -346,6 +346,11 @@ staged IR steps in [`goosy-ir-dsl-design.md`](goosy-ir-dsl-design.md):
   query-graph incremental cache design, pass contracts, and property tests;
   reject/defer effect handlers, implicit capability search, trait systems,
   Copy/Affine/Must, macros/comptime, and a self-built native backend.
+- **P0.2 vertical slice delivered:** `goosy check --hir-json` emits
+  `goosy-hir-v0` HIR + Semantic Facts from the existing checkpoint without
+  touching Optimizer/CodeGen; `tools/hir_check.py` verifies consistency with
+  `--claims-json` over ordinary/generic/`uses`/`provide` plus bundle/
+  refinement/function-value/FFI cases (`test/hir/p0_2_slice.goose`).
 - **Package-level (working examples now):** `packages/logic/` (fixed arrays,
   binary relations, transitive closure) and `packages/prob/` (Bernoulli
   likelihood/posterior, normalization, weighted/Beta means), with samples 49

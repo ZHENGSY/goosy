@@ -71,3 +71,8 @@ Core IR is valid only when:
 - Current AST remains authoritative until HIR/Semantic Facts are validated;
   migration adds adapters and differential tests before replacing any
   existing path.
+- **P0.2 slice status:** the minimal HIR adapter + Semantic Facts slice
+  (`--hir-json`, `src/goosy_hir.h`) reads existing compiler decisions and is
+  checked against `--claims-json` by `tools/hir_check.py`; full P0.2 body HIR
+  and fact completeness remain staged. Optimizer/CodeGen are untouched, so
+  Core IR is not yet the execution hub.

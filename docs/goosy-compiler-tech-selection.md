@@ -603,7 +603,7 @@ therefore be additive extraction layers, not a big-bang rewrite.
 
 | Target artifact | What exists now | Status / gap | Migration disposition |
 |---|---|---|---|
-| Frontend source AST | `Ast`, `Node` hierarchy, `TypeExpr`, `SFunction`, `Line` record/end positions, source buffers/imports in `src/ast.h`; parser/dump in `parser.h`/`dump.h` | **Present (mutable in-place)**; no stable numeric IDs or versioned serializable HIR schema; many string/pointer references; checkers/optimizers mutate nodes in place | Keep current AST authoritative transitionally; add stable IDs + HIR schema/serializer in P0.2; do not rewrite parser |
+| Frontend source AST / HIR adapter | `Ast`, `Node` hierarchy, `TypeExpr`, `SFunction`, `Line` record/end positions, source buffers/imports in `src/ast.h`; parser/dump in `parser.h`/`dump.h`; **P0.2 slice:** `src/goosy_hir.h` emits `goosy-hir-v0` JSON + Semantic Facts via `--hir-json` | **Present (mutable AST in place) + declaration-level HIR adapter slice**; stable IDs + versioned JSON for capabilities/refinements/functions/generic declarations/specializations/facts; not yet a full expression/statement HIR tree or persistent lossless frontend store; checkers/optimizers still mutate AST in place | Keep current AST authoritative transitionally; P0.2 slice reads existing semantics without re-resolving; next add full body/type facts and source-spelling completeness; do not rewrite parser |
 | Name/type/generic resolution | `resolve.h` rewrites unresolved type names in place; `typecheck*.h` fills node types/`VarDef`/`FnSpec`/`StructInst`/`CoroInst`/`EnumInst`; `Namespace`/`Package`/`SFunction`/`TypeFn` metadata | **Present in-place**; specialization clones bodies per instantiation in `FnSpec`; no separate typed HIR snapshot; generic instantiation representation implicit in mutable AST/specialization | Extract an immutable typed HIR view + explicit generic-instantiation policy in P0.2/P0.3; preserve existing specialization behavior |
 | Capability contracts/provisions | `CapDecl`/`CapUse`/`CapProvide`, `SFunction::caps`/`uses_written`/`provides`/`inheritedprovides`, `Block::provides`, `TypeFn::caps`; resolution/checks in `resolve.h`, `typecheck_calls.h`, `goosy.h`; claims in `claims.h` JSON/text | **Partial seed present** (`usesDeclared` exists, `provides` and redirects recorded); no unified fact IDs/origin/derivation/epistemic+validation status/graph edges; tools derive from claims JSON independently | Build Semantic Facts sidecar adapter in P0.2 from existing metadata; preserve `--claims`/`capaudit` output compatibility; avoid a parallel parser |
 | Execution IR / optimization / backend | `Optimizer`/`Inliner`/`BCE` act in place on typechecker's `FnSpec`/`Node` trees; `CodeGen` emits C directly from optimized AST; codegen headers cover data stacks, roots/views, coroutines, threads, defer, linear handles, FFI, ABI | **C baseline strong; explicit Core IR missing**; memory/execution semantics live in AST annotations + codegen logic; optimizer decisions carry implicit AST facts | P0.3 define Core IR + invariants + lowering contract; extract incrementally; preserve byte-identical C for unaffected programs via differential tests |
@@ -628,9 +628,42 @@ therefore be additive extraction layers, not a big-bang rewrite.
    `typecheck_calls.h`/`resolve.h`, memory/data-stack/coroutine/thread/defer/
    FFI lowering in `codegen_*.h`. Extract adapters and differential tests first;
    current AST remains authority until HIR/facts are validated.
-4. **Immediate next action:** follow P0.1 Semantic Contract review, then build
-   P0.2 HIR/Semantic Facts adapter from the existing AST/claims fields rather
-   than inventing a separate frontend.
+4. **Immediate next action (updated after P0.2 slice):** the minimal P0.2
+   vertical slice is implemented (`--hir-json`, `src/goosy_hir.h`,
+   `test/hir/p0_2_slice.goose`, `tools/hir_check.py`) and tests the
+   ordinary/generic/`uses`/`provide` plus bundle/refinement/function-value/FFI
+   cases against `--claims-json`. Next: extend HIR to full checked bodies/
+   statements and complete source-vs-semantic fact coverage, then start P0.3
+   Core IR extraction in adapter mode (Optimizer/CodeGen unchanged).
+
+### 13.2 P0.2 minimal vertical slice delivered (2026-01-01)
+
+- **CLI:** `goosy check --hir-json file.goose` emits `goosy-hir-v0` JSON.
+- **Adapter:** `src/goosy_hir.h` reads the compiler's post-typecheck AST,
+  `SFunction`, `SCap`, `SAlias`, `FnSpec`, capability audit entries and claims
+  metadata; it performs structural validation (resolved types/names, capability
+  bindings/namespaces, generic/specialization/refinement links) but does not
+  re-run name resolution, capability resolution, typechecking or refinement
+  evaluation.
+- **Represented in this slice:** capabilities (opaque/bundle/interface and
+  operations), refinements, functions (ordinary/generic/coroutine/thread/extern,
+  params/results/generics/bounds, `usesDeclared`/`usesEffective`, provides,
+  local/inherited provides, capability calls/redirects, FFI symbol/dylib/pure/
+  export metadata, requires/ensures presence), generic specializations
+  (arg types, generic bindings, function-value bindings, results, exemplar vs
+  concrete state), and Semantic Facts with `origin`, `derivation`, `scope`,
+  separate `epistemicStatus`/`validation` and source position.
+- **Transition acceptance:** `tools/hir_check.py` compares `--hir-json` against
+  existing `--claims-json` on `test/hir/p0_2_slice.goose`,
+  `samples/46_goosy_capability_patterns.goose` and
+  `test/typing/goosy_provide_contextual_names.goose`, and verifies fact
+  cross-references/origins/statuses and generic instantiation facts;
+  `tools/sync_check.py` runs it as a gate.
+- **Unchanged:** Optimizer, BCE, CodeGen, C output, language syntax, runtime.
+- **Known slice limits to continue in P0.2:** full expression/statement body HIR
+  and typed expression facts; source spelling of expanded header `provide`
+  bundles (only resolved bindings are retained); broader FFI/ABI details;
+  persistent schema/versioning and additional transition fixtures.
 
 ## Appendix A: 原始资料（原文照录）
 

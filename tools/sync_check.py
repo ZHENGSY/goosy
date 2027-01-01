@@ -166,6 +166,14 @@ def main() -> int:
             else:
                 print("ok claims / capaudit")
 
+    # P0.2 HIR Adapter + Semantic Facts transition checks.
+    print("== HIR adapter / semantic facts ==")
+    p = run([sys.executable, str(HERE / "hir_check.py"), "--exe", exe], timeout=180)
+    if p.returncode != 0:
+        fail("HIR adapter", p.stdout + p.stderr)
+    else:
+        print("ok HIR adapter")
+
     # Capability property tests.
     print("== capability properties ==")
     p = run([sys.executable, str(HERE / "cap_props.py"), "--exe", exe], timeout=180)
