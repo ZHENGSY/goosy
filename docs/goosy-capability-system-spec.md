@@ -196,7 +196,13 @@ Feature admission rule for every future candidate:
 2. Necessity — a real repeated use case;
 3. Orthogonality — no overlapping responsibility;
 4. Reducibility — compile-time expansion/sugar cannot do it;
-5. Cost reasonableness — the checking/diagnostic/maintenance cost is worth it.
+5. Cost reasonableness — the checking/diagnostic/maintenance cost is worth it;
+6. Semantic Preservation — existing programs keep their semantics and existing
+   constructs are not reinterpreted in place.
+
+Keep the four semantic dimensions distinct: Capability (authority), Effect
+(runtime behavior), Constraint (value contracts), and Provenance (derivation).
+See [`goosy-compiler-tech-selection.md`](goosy-compiler-tech-selection.md).
 
 Candidate classification:
 

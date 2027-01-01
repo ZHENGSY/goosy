@@ -4,6 +4,20 @@
 
 **Status:** Design / staged proposal (no language syntax added)
 
+**Revision note (2026-01-01):** The architectural selection in
+[`goosy-compiler-tech-selection.md`](goosy-compiler-tech-selection.md)
+settles the terminology overlap between this note and the Grace MIR
+comparison: Stage 1 frontend IR/NIF-like representation is **Goosy HIR**
+(Typed HIR); Stage 2 Common IR is **Goosy Core IR**, the single
+MIR-equivalent execution hub; Stage 3 is only a backend/lowering boundary
+(no separate Grace-style MIR is added). **Semantic Facts** are a sidecar
+derived from HIR/Core IR, not a second IR; capability contracts are resolved
+before Core IR and carried as facts, not as runtime structures. The
+cross-layer review gate is
+[`goosy-compiler-semantic-contract.md`](goosy-compiler-semantic-contract.md)
+(P0.1), and the current AST/FnSpec/claims/codegen mapping audit is in
+[`goosy-compiler-tech-selection.md`](goosy-compiler-tech-selection.md).
+
 This note records the compiler-architecture and DSL-hosting ideas prompted by
 Nim 3.0's NIF/NIR direction, and classifies where each piece belongs in Goosy.
 It preserves Goose's existing AST, data-stack model, whole-program C backend,
@@ -58,7 +72,7 @@ without forcing all DSLs into one semantics.
 - capability/refinement front-end, `--claims[-json]` audit, `capaudit.py`;
 - package mechanism with `capkit`, `logic`, `prob`, `gui`.
 
-### Stage 1 — Stable frontend IR / NIF-like schema (proposed, compiler-internal)
+### Stage 1 — Goosy HIR / NIF-like frontend IR (proposed, compiler-internal)
 
 **Goal:** serialize the checked front-end representation with stable IDs and
 source mapping for tools, analysis and future transformations.
@@ -82,7 +96,7 @@ Steps:
 dumps/claims/C outputs remain byte-identical for unaffected programs; no new
 syntax.
 
-### Stage 2 — Goose Common IR (proposed, compiler-internal)
+### Stage 2 — Goosy Core IR (Common IR / MIR-equivalent hub; proposed, compiler-internal)
 
 **Goal:** express normalized computation for shared analysis/optimization:
 types and layouts, values, calls, control flow, data-stack/root lifetime
@@ -93,24 +107,27 @@ Steps:
 1. Define typed nodes and invariants for values, stores/shrinks, calls,
    control flow, memory classes and capability contracts.
 2. Implement Elaboration before Erasure: capability targets (`Cap::op` ->
-   implementation) are resolved explicitly before stripping contract
-   metadata; never drop resolution information early.
-3. Lower existing typechecked/optimized AST to Common IR while keeping the C
+   implementation) are resolved explicitly at the HIR/Semantic boundary before
+   Core IR; never drop resolution information early.
+3. Lower existing typechecked/optimized AST to Core IR while keeping the C
    backend as reference; verify semantic equivalence and ABI output.
-4. Make capability/refinement facts explicit analysis inputs (not runtime
-   fields); claims/audit tools can consume the same normalized data.
+4. Make capability/refinement facts an explicit **Semantic Facts** sidecar
+   keyed by stable IDs (not runtime fields and not optimizer-carried
+   capability semantics); Core IR carries direct resolved calls, while
+   claims/audit/cache/explain tools consume the same facts.
 5. Add differential tests comparing outputs, aborts, claims, and generated C
    for baseline programs and capability/refinement fixtures.
 
 **Acceptance:** C backend can run from Common IR with identical observable
 behavior; no runtime structures introduced; captures/memory rules unchanged.
 
-### Stage 3 — Backend IR and additional targets (optional)
+### Stage 3 — Lowering / backend boundary (optional; no general LIR yet)
 
 Steps:
 
-1. Define backend boundary after Common IR (C lowering first; LLVM/Wasm as
-   optional future backends).
+1. Define the lowering/backend contract after Core IR (C lowering first;
+   LLVM/Wasm as optional future backends only when justified; no general
+   machine LIR or native backend is committed).
 2. Keep C ABI/data-stack representation contract explicit; variant/enum
    layout and ownership rules remain compiler-owned.
 3. Test each backend against semantic fixtures, erasure equivalence and
@@ -149,7 +166,9 @@ DSL.
 ## 5. What is intentionally not promised here
 
 - No macro system, type-level computation, incremental compilation guarantee,
-  or runtime capability/effect dictionary.
+  or runtime capability/effect dictionary. Incremental compilation and
+  contract/interface hashes are designed and staged in
+  [`goosy-compiler-tech-selection.md`](goosy-compiler-tech-selection.md).
 - No rewrite of the current compiler into NIF/Common IR today; stages are
   independent architecture work with differential acceptance tests.
 - DSL engines need not share a single semantics or lower everything to

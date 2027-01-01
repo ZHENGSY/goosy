@@ -300,6 +300,8 @@ Every candidate feature must answer:
 4. **Reducibility** — can compile-time expansion or syntax sugar do it?
 5. **Cost reasonableness** — is the new semantic worth its checking,
    diagnostics, maintenance, and compatibility cost?
+6. **Semantic Preservation** — do existing programs keep their semantics,
+   and are existing constructs not silently reinterpreted?
 
 A feature that only saves a few lines is rejected unless repetition has
 caused a significant practical burden.
@@ -324,20 +326,33 @@ and the runnable `samples/46_goosy_capability_patterns.goose`:
 
 ### Compiler IR and DSL hosting (design / staged proposal)
 
-New research notes propose a Nim-3-style layered compiler representation
-(NIF-like serializable frontend, typed Common IR, backend lowering) and
-hosting logic/probabilistic DSLs. Classification and staged steps are recorded
-in [`goosy-ir-dsl-design.md`](goosy-ir-dsl-design.md):
+New research notes propose a layered compiler representation and hosting
+logic/probabilistic DSLs. The selected architecture (from the Grace comparison
+and Nim-3-style layered IR proposal) is recorded in
+[`goosy-compiler-tech-selection.md`](goosy-compiler-tech-selection.md), with
+staged IR steps in [`goosy-ir-dsl-design.md`](goosy-ir-dsl-design.md):
 
-- **Compiler-internal (not language syntax):** Stage 1 stable frontend IR /
-  NIF-like schema; Stage 2 Common IR with explicit capability elaboration
-  before erasure; Stage 3 optional backend boundary (C remains baseline).
+- **Compiler-internal (not language syntax):** first P0.1
+  [`goosy-compiler-semantic-contract.md`](goosy-compiler-semantic-contract.md)
+  (cross-layer review gate), then Goosy HIR (= serializable frontend IR /
+  Typed HIR), Goosy Core IR (= the Common IR / MIR-equivalent execution hub;
+  capability resolution is erased into direct calls and semantic facts), and
+  an optional C/backend lowering boundary (C remains baseline). Semantic
+  Facts are a sidecar, not a second IR; there is no separate Grace-style MIR
+  layer stacked on top of the existing IR/IL. The current implementation
+  mapping audit (existing typed AST/FnSpec/optimizer/codegen vs missing
+  HIR/Core IR/facts/hashes) is in the technical selection record.
+- **Decision emphasis:** adopt typed facts, contract/interface hashing,
+  query-graph incremental cache design, pass contracts, and property tests;
+  reject/defer effect handlers, implicit capability search, trait systems,
+  Copy/Affine/Must, macros/comptime, and a self-built native backend.
 - **Package-level (working examples now):** `packages/logic/` (fixed arrays,
   binary relations, transitive closure) and `packages/prob/` (Bernoulli
   likelihood/posterior, normalization, weighted/Beta means), with samples 49
   and 50.
 - **Tooling:** frontend IR schema aligns with existing dump/roundtrip, LSP,
-  tree-sitter and `capaudit.py`.
+  tree-sitter, `--claims-json` and `capaudit.py` (snapshot/diff/explain/
+  interface-hash).
 - Admission rule still applies: no macro system, type-level computation,
   incremental-compilation promise or runtime capability dictionary.
 

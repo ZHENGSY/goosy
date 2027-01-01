@@ -63,7 +63,7 @@ Goosy's direction and acceptance gates are recorded in
   language features. Free effect rows, general algebra/constraint solving,
   implicit search, and full typeclass systems remain frozen/deferred.
   Every candidate feature must pass the inexpressibility/necessity/
-  orthogonality/reducibility/cost admission rule ("Minimal Semantic Surface,
+  orthogonality/reducibility/cost/semantic-preservation admission rule ("Minimal Semantic Surface,
   Maximum Composability").
 
 Runtime handlers, stateful layers, runtime refinement traps, `fails` rows,
