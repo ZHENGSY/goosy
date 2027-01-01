@@ -35,6 +35,20 @@ direct call/redirect (conservative warnings); `explain` shows declared vs
 expanded uses, calls, redirects, and a provenance path. This is an
 external/library-level prototype, not a new `goosy` subcommand.
 
+## `sync_check.py`
+
+Post-upstream-merge verification for Goosy: optional configure/build
+(`--build`, `--clean-build`), all Goosy positive/rejection fixtures and exact
+markers, roundtrip/format, package capability fixture, claims JSON +
+`capaudit.py` smoke checks, `cap_props.py`, and sample checks (optionally
+Blood suites with `--with-blood`). See `docs/goosy-sync.md` for the full sync
+procedure and conflict map.
+
+```bash
+cd goosy
+python3 tools/sync_check.py --exe build/goosy --build --clean-build --with-blood
+```
+
 ## `cap_props.py`
 
 Property/composition test runner using only the existing compiler and Goosy

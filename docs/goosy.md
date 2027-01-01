@@ -13,6 +13,7 @@ Capability interface design: [M4 design note](goosy-m4-design.md).
 Contextual contracts design: [M5 design note](goosy-m5-design.md).
 Research synthesis and semantics:
 [capability system specification](goosy-capability-system-spec.md).
+Upstream sync procedure and conflict map: [goosy-sync.md](goosy-sync.md).
 Compiler IR and DSL hosting design: [goosy-ir-dsl-design.md](goosy-ir-dsl-design.md).
 Variant types and pattern matching assessment:
 [goosy-variant-patterns-assessment.md](goosy-variant-patterns-assessment.md).
