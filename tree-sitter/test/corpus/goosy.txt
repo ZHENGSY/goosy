@@ -232,3 +232,54 @@ fn read(f: fn() uses { Clock }) -> u64 { return f(); }
           (call_expression
             (identifier)
             (argument_list)))))))
+
+================================================================================
+Namespaced capability providers use chained qualified names
+================================================================================
+
+fn app::Clock::now() -> u64 uses { app::Clock } { return 10; }
+
+fn ::main() uses { app::Clock } {
+    provide { app::Clock = app::MockClock } { return 0; }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    name: (scoped_identifier
+      namespace: (identifier)
+      name: (identifier)
+      middle: (identifier))
+    parameters: (parameters)
+    result: (primitive_type)
+    uses: (uses_clause
+      (scoped_identifier
+        namespace: (identifier)
+        name: (identifier)))
+    body: (block
+      (expression_statement
+        (return_expression
+          (int_literal)))))
+  (function_declaration
+    name: (scoped_identifier
+      name: (identifier))
+    parameters: (parameters)
+    uses: (uses_clause
+      (scoped_identifier
+        namespace: (identifier)
+        name: (identifier)))
+    body: (block
+      (provide_statement
+        (provide_bindings
+          (provide_binding
+            capability: (scoped_identifier
+              namespace: (identifier)
+              name: (identifier))
+            implementation: (scoped_identifier
+              namespace: (identifier)
+              name: (identifier))))
+        body: (block
+          (expression_statement
+            (return_expression
+              (int_literal))))))))

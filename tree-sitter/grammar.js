@@ -157,11 +157,13 @@ module.exports = grammar({
 
     import_path: $ => sep1($.identifier, '.'),
 
-    // `name`, `ns::name`, or `::name`.
+    // `name`, `ns::name`, `::name`, or a chain such as the Goosy namespaced
+    // capability provider `ns::Cap::fn` and `::ns::Cap::fn`.
     scoped_identifier: $ => seq(
       optional(field('namespace', $.identifier)),
       '::',
       field('name', $.identifier),
+      repeat(seq('::', field('middle', $.identifier))),
     ),
 
     _qualified_name: $ => choice($.identifier, $.scoped_identifier),

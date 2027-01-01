@@ -21,6 +21,8 @@
 (namespace_alias target: (identifier) @namespace)
 (import_path (identifier) @namespace)
 (scoped_identifier namespace: (identifier) @namespace)
+; A Goosy namespaced capability provider's middle segment: `ns::Cap::fn`.
+(scoped_identifier middle: (identifier) @type)
 
 (function_declaration name: (identifier) @function)
 (function_declaration name: (scoped_identifier name: (identifier) @function))
