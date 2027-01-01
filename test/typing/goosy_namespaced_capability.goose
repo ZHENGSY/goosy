@@ -5,8 +5,8 @@ namespace app;
 
 cap Clock;
 
-fn app::Clock::now() -> u64 uses { app::Clock } { return 10; }
+fn app::Clock::now() uses app::Clock -> u64 { return 10; }
 
-fn ::main() uses { app::Clock } {
+fn ::main() uses app::Clock {
     print(app::Clock::now(), "\n");
 }

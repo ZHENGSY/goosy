@@ -4,6 +4,6 @@ cap Clock {
 }
 
 fn BadClock::now() -> i8 { return 1; }
-fn f() -> u64 provide { Clock = BadClock } { return 0; }
+fn f() provide Clock = BadClock -> u64 { return 0; }
 
 fn main() {}

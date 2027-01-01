@@ -3,8 +3,8 @@
 // Calling an effectful function from main without uses or provide fails.
 cap Logger;
 
-fn Logger::log(msg: i64) uses { Logger } {}
-fn do_logging() uses { Logger } {
+fn Logger::log(msg: i64) uses Logger {}
+fn do_logging() uses Logger {
     Logger::log(42);
 }
 

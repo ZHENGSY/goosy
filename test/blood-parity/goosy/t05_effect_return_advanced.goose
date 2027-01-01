@@ -7,13 +7,13 @@ cap Logger;
 
 var log_count: i64 = 0;
 
-fn Logger::log(msg: i64) uses { Logger } {}
+fn Logger::log(msg: i64) uses Logger {}
 fn CountingLogger::log(msg: i64) {
     log_count = log_count + 1;
 }
 
-fn counted() -> i64 provide { Logger = CountingLogger } {
-    fn compute_with_logging() -> i64 uses { Logger } {
+fn counted() provide Logger = CountingLogger -> i64 {
+    fn compute_with_logging() uses Logger -> i64 {
         Logger::log(1);
         Logger::log(2);
         Logger::log(3);

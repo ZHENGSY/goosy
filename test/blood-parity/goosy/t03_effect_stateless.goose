@@ -5,14 +5,14 @@
 // EXPECT: 42
 cap Log;
 
-fn Log::log(val: i64) uses { Log } {
+fn Log::log(val: i64) uses Log {
     print(val);
 }
 
 fn SilentLog::log(val: i64) {}
 
-fn main() provide { Log = SilentLog } {
-    fn compute_with_logging() -> i64 uses { Log } {
+fn main() provide Log = SilentLog {
+    fn compute_with_logging() uses Log -> i64 {
         Log::log(1);
         let a: i64 = 20;
         Log::log(a);

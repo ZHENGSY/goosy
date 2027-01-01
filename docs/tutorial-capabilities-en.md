@@ -12,11 +12,11 @@ Run examples from the `goosy/` directory with `./build/goosy run file.goose`.
 ```goose
 cap Clock;
 
-fn Clock::now() -> u64 uses { Clock } { return 100; }
+fn Clock::now() uses Clock -> u64 { return 100; }
 
-fn stamp() -> u64 uses { Clock } { return Clock::now(); }
+fn stamp() uses Clock -> u64 { return Clock::now(); }
 
-fn main() uses { Clock } {
+fn main() uses Clock {
     print(stamp(), "\n"); // 100
 }
 ```
@@ -49,14 +49,14 @@ errors, and redundant/tautological predicates are warnings.
 
 ```goose
 cap Clock;
-fn Clock::now() -> u64 uses { Clock } { return 100; }
+fn Clock::now() uses Clock -> u64 { return 100; }
 fn MockClock::now() -> u64 { return 7; }
 
-fn test_clock() -> u64 provide { Clock = MockClock } {
+fn test_clock() provide Clock = MockClock -> u64 {
     return Clock::now(); // resolves at compile time to MockClock::now()
 }
 
-fn main() uses { Clock } {
+fn main() uses Clock {
     print("real ", Clock::now(), " mock ", test_clock(), "\n");
     var local: u64 = 0;
     provide { Clock = MockClock } {
@@ -85,14 +85,14 @@ cap Network {
     fn connect(port: Port) -> Port;
 }
 
-fn Network::connect(p: Port) -> Port uses { Network } { return p; }
+fn Network::connect(p: Port) uses Network -> Port { return p; }
 fn MockNetwork::connect(p: Port) -> Port { return p; }
 
-fn test() -> Port provide { Network = MockNetwork } {
+fn test() provide Network = MockNetwork -> Port {
     return Network::connect(80);
 }
 
-fn main() uses { Network } {
+fn main() uses Network {
     print(Network::connect(443), " ", test(), "\n");
 }
 ```
@@ -109,18 +109,18 @@ cap Clock;
 cap Fs;
 cap Io = { Clock, Fs };
 
-fn Clock::now() -> u64 uses { Clock } { return 100; }
-fn Fs::write(v: u64) -> u64 uses { Fs } { return v + 1; }
+fn Clock::now() uses Clock -> u64 { return 100; }
+fn Fs::write(v: u64) uses Fs -> u64 { return v + 1; }
 
 fn MockIo::now() -> u64 { return 7; }
 fn MockIo::write(v: u64) -> u64 { return v + 2; }
 
-fn save(v: u64) -> u64 uses { Io } { return Fs::write(v) + Clock::now(); }
-fn test_save(v: u64) -> u64 provide { Io = MockIo } {
+fn save(v: u64) uses Io -> u64 { return Fs::write(v) + Clock::now(); }
+fn test_save(v: u64) provide Io = MockIo -> u64 {
     return Fs::write(v) + Clock::now();
 }
 
-fn main() uses { Io } {
+fn main() uses Io {
     print(save(5), " ", test_save(5), "\n"); // 106 14
 }
 ```
@@ -134,20 +134,20 @@ Fs = MockIo`).
 ```goose
 cap Clock;
 
-fn Clock::now() -> u64 uses { Clock } { return 100; }
+fn Clock::now() uses Clock -> u64 { return 100; }
 fn MockClock::now() -> u64 { return 7; }
 
-// F's actual capability set is carried through uses { F }.
-fn apply<F>() -> u64 uses { F } { return F(); }
+// F's actual capability set is carried through uses F.
+fn apply<F>() uses F -> u64 { return F(); }
 
 // A contextual bound restricts what may be passed to F.
-fn bounded<F: fn() -> u64 uses { Clock }>() -> u64 uses { F } {
+fn bounded<F: fn() uses Clock -> u64>() uses F -> u64 {
     return F();
 }
 
 fn pure() -> u64 { return apply(MockClock::now); } // no capability needed
 
-fn main() uses { Clock } {
+fn main() uses Clock {
     print(apply(Clock::now), " ", pure(), " ",
           bounded(Clock::now), " ", bounded(MockClock::now), "\n");
 }
@@ -161,7 +161,7 @@ Output:
 
 `apply(SystemClock::now)` in a pure caller is rejected because the
 instantiation needs `Clock`. Passing a function using `Fs` to `bounded` is
-rejected because it exceeds the bound `uses { Clock }`.
+rejected because it exceeds the bound `uses Clock`.
 
 ## 7. Inspecting contracts with claims
 
@@ -185,8 +185,8 @@ python3 tools/capaudit.py snapshot after.json --out surface.json
 python3 tools/capaudit.py diff before.json after.json
 ```
 
-For opt-in runtime tracing inside mock implementations, the ordinary package
-`packages/capkit` provides `capkit::record`, `reset_audit`, `count`, `report`
+For opt-in runtime tracing inside mock implementations, the blessed package
+`capkit` (`import capkit;`) provides `capkit::record`, `reset_audit`, `count`, `report`
 and a deterministic test clock; see `samples/47_goosy_capkit_trace.goose`.
 
 ## 8. What stays explicit and deferred

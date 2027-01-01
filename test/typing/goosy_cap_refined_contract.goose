@@ -7,13 +7,13 @@ cap Network {
     fn connect(port: Port) -> Port;
 }
 
-fn Network::connect(p: Port) -> Port uses { Network } { return p; }
+fn Network::connect(p: Port) uses Network -> Port { return p; }
 fn MockNetwork::connect(p: Port) -> Port { return p; }
 
-fn test() -> Port provide { Network = MockNetwork } {
+fn test() provide Network = MockNetwork -> Port {
     return Network::connect(80);
 }
 
-fn main() uses { Network } {
+fn main() uses Network {
     print(Network::connect(443), " ", test(), "\n");
 }

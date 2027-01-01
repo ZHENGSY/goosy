@@ -6,4 +6,4 @@ cap Clock {
     fn now() -> u64;
 }
 
-fn capmod::Clock::now() -> u64 uses { capmod::Clock } { return 10; }
+fn capmod::Clock::now() uses capmod::Clock -> u64 { return 10; }

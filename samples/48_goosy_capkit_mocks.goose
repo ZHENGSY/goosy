@@ -2,7 +2,7 @@
 // implements a build-variant capability bundle with overloaded `write`
 // operations, runtime provenance tracing, Fs/Env/Stdio mock state and a
 // deterministic clock. Language-level contracts remain static and erased.
-import capkit from "../packages/capkit";
+import capkit;
 
 cap Clock {
     fn now() -> u64;
@@ -20,14 +20,14 @@ cap Stdio {
 cap Test = { Clock, Fs, Env, Stdio };
 cap Prod = { Test };
 
-fn Clock::now() -> u64 uses { Clock } { return 100; }
-fn Fs::write(path: const u8[:], data: const u8[:]) -> bool uses { Fs } {
+fn Clock::now() uses Clock -> u64 { return 100; }
+fn Fs::write(path: const u8[:], data: const u8[:]) uses Fs -> bool {
     return path.len > 0 && data.len > 0;
 }
-fn Env::get(key: const u8[:], out: u8[>..]&) -> bool uses { Env } {
+fn Env::get(key: const u8[:], out: u8[>..]&) uses Env -> bool {
     return false;
 }
-fn Stdio::write(text: const u8[:]) uses { Stdio } {}
+fn Stdio::write(text: const u8[:]) uses Stdio {}
 
 fn MockBundle::now() -> u64 {
     capkit::record("Clock", "now", "MockBundle");
@@ -46,9 +46,9 @@ fn MockBundle::write(text: const u8[:]) {
     capkit::stdio_write(text);
 }
 
-fn run_prod() -> u64 uses { Prod } { return Clock::now(); }
+fn run_prod() uses Prod -> u64 { return Clock::now(); }
 
-fn main() uses { Prod } {
+fn main() uses Prod {
     capkit::reset();
     capkit::set_test_clock(7);
     capkit::env_set("MODE", "test");

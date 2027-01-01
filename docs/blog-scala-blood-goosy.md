@@ -178,9 +178,9 @@ Goosy 是 Goose 的硬分叉扩展，核心约束是：所有新增内容只存�
 
 | 优先级 | Goosy 特性 | 状态 |
 |---|---|---|
-| P0 | `cap` 声明与 `uses { ... }` 能力契约 | 已实现 |
+| P0 | `cap` 声明与 `uses ...` 能力契约 | 已实现 |
 | P1 | 标量 refinement 类型 `type T = Base where ...` | 已实现（仅编译期常量） |
-| P2 | 静态能力提供 `provide { Cap = Impl }` | 已实现（词法、编译期重定向） |
+| P2 | 静态能力提供 `provide Cap = Impl` | 已实现（词法、编译期重定向） |
 | P3 | 显式能力句柄（显式函数值参数） | 已实现；完整效果多态推迟 |
 
 下面逐项说明，并给出可运行/可检查的例子。
@@ -192,30 +192,30 @@ Goosy 把能力建模为不透明的编译期标签，把操作建模为普通�
 ```goose
 cap Clock;
 
-fn Clock::now() -> u64 uses { Clock } {
+fn Clock::now() uses Clock -> u64 {
     return 100;
 }
 
-fn stamp() -> u64 uses { Clock } {
+fn stamp() uses Clock -> u64 {
     return Clock::now();
 }
 
-fn main() uses { Clock } {
+fn main() uses Clock {
     print(stamp(), "\n");
 }
 ```
 
-调用规则很直接：调用一个 `uses { Clock }` 的函数时，调用点必须满足以下条件之一：
+调用规则很直接：调用一个 `uses Clock` 的函数时，调用点必须满足以下条件之一：
 
 1. 当前函数（或词法上的外层函数）自己的 `uses` 包含 `Clock`；
-2. 当前词法作用域处在某个 `provide { Clock = Impl }` 之内。
+2. 当前词法作用域处在某个 `provide Clock = Impl` 头部子句或局部 `provide { Clock = Impl } { ... }` 块之内。
 
 否则编译失败。例如：
 
 ```goose
 cap Clock;
 
-fn Clock::now() -> u64 uses { Clock } { return 1; }
+fn Clock::now() uses Clock -> u64 { return 1; }
 
 fn main() {
     print(Clock::now(), "\n");
@@ -245,18 +245,18 @@ Goosy 的 `provide` 是函数声明上的子句，作用域是整个函数体（
 ```goose
 cap Clock;
 
-fn Clock::now() -> u64 uses { Clock } { return 100; }
+fn Clock::now() uses Clock -> u64 { return 100; }
 fn FixedClock::now() -> u64 { return 7; }
 
-fn stamp() -> u64 uses { Clock } {
+fn stamp() uses Clock -> u64 {
     return Clock::now();
 }
 
-fn fixed_stamp() -> u64 provide { Clock = FixedClock } {
+fn fixed_stamp() provide Clock = FixedClock -> u64 {
     return Clock::now();   // 编译期重定向到 FixedClock::now
 }
 
-fn main() uses { Clock } {
+fn main() uses Clock {
     print(stamp(), " ", fixed_stamp(), "\n");  // 输出：100 7
 }
 ```
@@ -276,23 +276,23 @@ fn pure_save(v: u64) -> u64
 cap Host;
 cap Http;
 
-fn Host::origin() -> u8[:] uses { Host } { return "live://"; }
+fn Host::origin() uses Host -> u8[:] { return "live://"; }
 fn MockHost::origin() -> u8[:] { return "http://localhost:8080"; }
-fn Http::get(base: u8[:], path: u8[:]) -> u64 uses { Http } {
+fn Http::get(base: u8[:], path: u8[:]) uses Http -> u64 {
     return 200 + (base.len as u64) + (path.len as u64);
 }
 fn MockHttp::get(base: u8[:], path: u8[:]) -> u64 {
     return 100 + (base.len as u64) + (path.len as u64);
 }
 
-fn mock_routes() -> u64 uses { Http } provide { Host = MockHost } {
-    fn route(path: u8[:]) -> u64 uses { Host, Http } provide { Http = MockHttp } {
+fn mock_routes() provide Host = MockHost uses Http -> u64 {
+    fn route(path: u8[:]) provide Http = MockHttp uses Host, Http -> u64 {
         return Http::get(Host::origin(), path);
     }
     return route("/1") + route("/healthz");
 }
 
-fn main() uses { Host, Http } {
+fn main() uses Host, Http {
     print(mock_routes(), "\n");   // 252
 }
 ```
@@ -311,9 +311,9 @@ fn main() uses { Host, Http } {
 这也带来一个必须知道的限制：**`provide` 不会重写已经单独检查过的顶层被调函数。** 例如：
 
 ```goose
-fn helper() -> u64 uses { Clock } { return Clock::now(); }
+fn helper() uses Clock -> u64 { return Clock::now(); }
 
-fn fixed_stamp() -> u64 provide { Clock = FixedClock } {
+fn fixed_stamp() provide Clock = FixedClock -> u64 {
     return helper();   // helper 内部仍按自己的声明检查/解析，不会被 provide 改写
 }
 ```
@@ -378,11 +378,11 @@ Value：Goosy 用非常小的前端代价，把“这个 `u8` 其实必须是月
 ```goose
 cap Clock;
 
-fn SystemClock::now() -> u64 uses { Clock } { return 10; }
+fn SystemClock::now() uses Clock -> u64 { return 10; }
 fn MockClock::now() -> u64 { return 20; }
 
 // 显式句柄参数；uses 是保守标注，覆盖被调用句柄可能使用的所有能力。
-fn read_with<Read>() -> u64 uses { Clock } {
+fn read_with<Read>() uses Clock -> u64 {
     return Read();
 }
 
@@ -391,7 +391,7 @@ fn read_without<Read>() -> u64 {
     return Read();
 }
 
-fn main() uses { Clock } {
+fn main() uses Clock {
     print(read_with(SystemClock::now), " ",
           read_with(MockClock::now), " ",
           read_without(MockClock::now), "\n");
@@ -408,7 +408,7 @@ fn main() uses { Clock } {
 
 - 调用者在每个调用点显式选择实现；Goosy 不做隐式搜索，不生成字典/证据表，不发生动态分发；
 - 使用能力的函数值必须满足被调者对 `uses` 的要求：`read_without(SystemClock::now)` 在实例化时被拒绝；
-- 但 `read_with` 即使传入纯的 `MockClock::now`，也必须声明 `uses { Clock }`，因为 `uses` 不会按具体句柄自动收窄；
+- 但 `read_with` 即使传入纯的 `MockClock::now`，也必须声明 `uses Clock`，因为 `uses` 不会按具体句柄自动收窄；
 - `provide` 可以在调用点消解被调者的 `uses` 要求。
 
 与 Scala 对比：Scala 的 context function 让上下文通过 `using` 隐式传递，编译器负责解析 `given`；Goosy 的显式句柄则把同一个“上下文参数”彻底显式化，等价于把 `using` 参数改写成普通参数并做单态化。它牺牲了便利性，换来了零运行时开销、无需隐式搜索/字典构造，以及更可控的编译模型。
@@ -417,8 +417,8 @@ fn main() uses { Clock } {
 
 | Blood / Scala 系概念 | Goosy 对应物 | 采纳程度 |
 |---|---|---|
-| Blood `needs { Service }`；Scala `using`/context function 的需求声明 | `cap C;` + `fn ... uses { C }` | 采纳静态契约部分 |
-| Blood `provide { Layer } { ... }`；Scala `given` + 局部作用域 | `fn ... provide { C = Impl }` | 采纳词法编译期重定向；无 layer 值/状态/生命周期 |
+| Blood `needs { Service }`；Scala `using`/context function 的需求声明 | `cap C;` + `fn ... uses C` | 采纳静态契约部分 |
+| Blood `provide { Layer } { ... }`；Scala `given` + 局部作用域 | `fn ... provide C = Impl` | 采纳词法编译期重定向；无 layer 值/状态/生命周期 |
 | Blood `type T = Base where ...`；Scala `opaque type`/refinement | `type T = Base where ...` | 采纳标量常量检查；无运行时 trap/检查 |
 | Blood `fails { E }`、`?`/`catch`、`errdefer` | 未新增；Goose 原有 `return ... from`、尾部 `bool`、可选值、`defer` | 未采纳 Blood 模型 |
 | 完整效果多态/效果行 | 暂未实现；用 P3 显式函数值句柄代替 | 压缩/推迟 |
@@ -482,7 +482,7 @@ Goosy 没有实现 handler、`resume`、`perform`、多发射续体、可中止/
 
 Goosy 目前没有：
 
-- 把效果集作为泛型参数（例如 `fn f<E>() uses { E }`）；
+- 把效果集作为泛型参数（例如 `fn f<E>() uses E`）；
 - 效果行的并集/子集约束；
 - 函数类型携带可推断的 `uses` 集合；
 - 按具体函数值自动收窄 `uses`。
@@ -541,7 +541,7 @@ Blood 0.0.27 的 store-backed 查询/缓存、包管理、`@derive` 生成器和
 | 机制 | 是否需要运行时表示 | Goosy 的选择 |
 |---|---|---|
 | `cap`/`uses` 静态检查 | 否，纯前端元数据 | 采纳 |
-| `provide { Cap = Impl }` 词法重定向 | 否，编译期名字解析 | 采纳（限函数词法作用域） |
+| `provide Cap = Impl` 词法重定向 | 否，编译期名字解析 | 采纳（限函数词法作用域） |
 | 常量 refinement 检查 | 否，编译期常量求值 | 采纳（仅标量常量） |
 | 运行时 refinement trap / `.check` | 是，运行时代码/分支 | 不采纳 |
 | 有状态 layer 构造/清理/依赖图 | 是，运行时状态与顺序 | 不采纳 |
@@ -565,7 +565,7 @@ Goosy 选择了能做到 1 的部分，并明确记录 2、3 造成的未采纳�
 ### 5.1 推荐用法
 
 - **用 `cap` 标记外部权威**：时钟、文件系统、环境变量、随机数、任务调度等，让函数签名直接表达它需要哪些能力。
-- **把模拟实现放在 `provide` 的词法作用域内**：测试函数或 provider 包装函数中 `provide { Clock = FixedClock }`，生产入口保留真实实现；需要嵌套作用域时用嵌套函数（参考样例 44）。
+- **把模拟实现放在 `provide` 的词法作用域内**：测试函数或 provider 包装函数中 `provide Clock = FixedClock`，生产入口保留真实实现；需要嵌套作用域时用嵌套函数（参考样例 44）。
 - **需要让调用者选择实现时用 P3 显式句柄**：把实现定义为泛型函数值参数；接受能力需求时在被调函数上如实写 `uses`，不要指望根据具体句柄自动推导。
 - **refinement 只用于标量常量和明确的领域不变量**：例如 `Month`、`Ratio`、`Flag`；把谓词写成 `self` 和纯算术/比较表达式，避免依赖变量或函数调用。
 - **运行时校验外部输入仍用普通代码**：例如 `if n > 100 { ... }` 或独立的 `*_ok` 辅助函数；不要把 `where` 当作输入验证器。

@@ -64,9 +64,9 @@ The initial milestone established the front-end-only contract layer:
 
 | Feature | Delivered form | Evidence |
 |---|---|---|
-| P0 — capabilities and `uses` | `cap Clock;`, `fn f() uses { Clock }`, call-site and instantiation checks | `test/typing/goosy_capabilities.goose`, `test/errors_tc/goosy_cap_*.goose`, `samples/36_goosy_contracts.goose` |
+| P0 — capabilities and `uses` | `cap Clock;`, `fn f() uses Clock`, call-site and instantiation checks | `test/typing/goosy_capabilities.goose`, `test/errors_tc/goosy_cap_*.goose`, `samples/36_goosy_contracts.goose` |
 | P1 — scalar refinements | `type Month = u8 where ...;`, chained aliases, constant checks at all fit sites | `test/typing/goosy_refinements.goose`, `test/errors_tc/goosy_refine_*.goose`, `test/errors/goosy_refine_*.goose` |
-| P2 — static provision | function-body `provide { Cap = Impl }`, lexical redirection, missing-op rejection | `test/typing/goosy_capabilities.goose`, `test/errors_tc/goosy_provide_*.goose`, `samples/44_blood_nested_layers.goose` |
+| P2 — static provision | function-header `provide Cap = Impl`, lexical redirection, missing-op rejection | `test/typing/goosy_capabilities.goose`, `test/errors_tc/goosy_provide_*.goose`, `samples/44_blood_nested_layers.goose` |
 | P3 — explicit handles | generic function-value handles with `uses` purity checks | `test/typing/goosy_explicit_handles.goose`, `test/errors_tc/goosy_cap_handle_missing_use.goose` |
 | Documentation and comparisons | reference, comparison docs, bilingual blogs, Blood parity and example suites | `docs/goosy.md`, `docs/goosy-beyond-goose.md`, `test/blood-parity/run.sh` (18/18), `test/blood-examples/run.sh` (10/10) |
 
@@ -152,10 +152,10 @@ Design note: [`goosy-m3-design.md`](goosy-m3-design.md).
 Delivered first slice:
 
 1. **Effect parameters from generic function values — implemented.**
-   `fn apply<F>() uses { F }` expands `F` to the capabilities of the function
+   `fn apply<F>() uses F` expands `F` to the capabilities of the function
    value bound to `F` at each instantiation, so pure callers need no
    capability and effectful callers require/provide the bound function's
-   capabilities. Static `uses { Clock, F }` is the union; nested forwarding
+   capabilities. Static `uses Clock, F` is the union; nested forwarding
    through multiple generic helpers works. Covered by
    `test/typing/goosy_effect_polymorphism.goose` and the effect-poly rejection
    fixtures.
@@ -216,10 +216,10 @@ Design notes: [`goosy-m5-design.md`](goosy-m5-design.md) and
 
 Delivered scope:
 
-1. **Contextual function bounds** — `F: fn(...) -> R uses { Clock }` on a
+1. **Contextual function bounds** — `F: fn(...) uses Clock -> R` on a
    generic function parameter is a capability upper bound. At instantiation,
    the bound value's effective capabilities must be a subset of the bound;
-   `uses { F }` still carries them polymorphically. Bound capabilities resolve
+   `uses F` still carries them polymorphically. Bound capabilities resolve
    in the declaring namespace and support capability bundles.
 2. **Capability contract refinement** — refined scalar types in capability
    interface operation parameters and returns are part of the contract.
@@ -258,11 +258,11 @@ Validation completed with the M5 fixtures and combination tests:
    trailing-block function values, generic forwarding, and local capability
    replacement.
 2. M5 validation found and fixed one real gap: block function values now
-   participate in `uses { F }` expansion and contextual-bound checking, and
+   participate in `uses F` expansion and contextual-bound checking, and
    blocks inside local `provide` scopes redirect correctly.
 3. Combination tests now explicitly cover:
    - generic forwarding through multiple generic helpers;
-   - block function values under `uses { F }`, contextual bounds and local
+   - block function values under `uses F`, contextual bounds and local
      `provide`;
    - lexical provision boundary (direct/nested redirected, external helper
      unchanged, outer restored);
@@ -270,7 +270,7 @@ Validation completed with the M5 fixtures and combination tests:
    - refinement trust boundary for non-constant runtime returns.
 4. Library/tool realizations that do not need language features (see
    feature-set validation matrix in the capability specification):
-   - `packages/capkit/` — ordinary Goose package for runtime capability trace,
+   - `packages/capkit/` — blessed Goose package (`import capkit;`) for runtime capability trace,
      deterministic clock, and Fs/Env/Stdio mocks
      (`samples/47_goosy_capkit_trace.goose`,
      `samples/48_goosy_capkit_mocks.goose`);

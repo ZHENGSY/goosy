@@ -8,9 +8,9 @@ cap MinMax;
 var min_value: i64 = 0;
 var max_value: i64 = 0;
 
-fn MinMax::observe(val: i64) uses { MinMax } {}
-fn MinMax::get_min() -> i64 uses { MinMax } { return 0; }
-fn MinMax::get_max() -> i64 uses { MinMax } { return 0; }
+fn MinMax::observe(val: i64) uses MinMax {}
+fn MinMax::get_min() uses MinMax -> i64 { return 0; }
+fn MinMax::get_max() uses MinMax -> i64 { return 0; }
 
 fn Tracker::observe(val: i64) {
     if val < min_value { min_value = val; }
@@ -19,7 +19,7 @@ fn Tracker::observe(val: i64) {
 fn Tracker::get_min() -> i64 { return min_value; }
 fn Tracker::get_max() -> i64 { return max_value; }
 
-fn run_min() -> i64 provide { MinMax = Tracker } {
+fn run_min() provide MinMax = Tracker -> i64 {
     min_value = 999;
     max_value = -999;
     MinMax::observe(5);
@@ -29,7 +29,7 @@ fn run_min() -> i64 provide { MinMax = Tracker } {
     return MinMax::get_min();
 }
 
-fn run_max() -> i64 provide { MinMax = Tracker } {
+fn run_max() provide MinMax = Tracker -> i64 {
     min_value = 999;
     max_value = -999;
     MinMax::observe(5);

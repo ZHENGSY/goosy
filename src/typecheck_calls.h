@@ -41,10 +41,10 @@ inline void WarnDeprecatedValue(TypeCheck &tc, Node *at, const vector<SFunction 
 
 
 // ------------------------------------------------------------------
-// Goosy capabilities. A function's `uses { Cap, ... }` is a static effect
+// Goosy capabilities. A function's `uses Cap, ...` is a static effect
 // contract: a call to it is legal where the caller's own `uses` (or an
 // enclosing function's) contains every required capability, or where an
-// active `provide { Cap = Impl }` discharges it. No runtime representation is
+// active `provide { Cap = Impl } { ... }` or a provider header discharges it. No runtime representation is
 // emitted.
 
 // The lexical function whose body is being checked: the innermost frame that
@@ -66,7 +66,7 @@ inline FnSpec *GoosySpecForFn(TypeCheck &tc, SFunction *sf) {
 }
 
 // A block function value has no SFunction declaration of its own. Collect the
-// capability requirements of its direct calls syntactically so `uses { F }`
+// capability requirements of its direct calls syntactically so `uses F`
 // and contextual bounds work for blocks as well as named functions. This is
 // a conservative over-approximation for callbacks: overloads union their
 // capabilities, and calls through values/unresolved paths are left to normal
@@ -103,7 +103,7 @@ inline void GoosyCollectBlockCaps(TypeCheck &tc, const FunVal *fv, FnSpec *env,
 
 // Collects the effective capability set of a function in a specialization
 // context. Static uses entries are added directly; an effect-variable entry
-// (`uses { F }`) expands to the capabilities of the function value bound to
+// (`uses F`) expands to the capabilities of the function value bound to
 // the generic parameter F. If no binding is available, `unresolved` records
 // the parameter name.
 inline void GoosyCollectFnCaps(TypeCheck &tc, SFunction *sf,
@@ -222,7 +222,7 @@ inline void GoosyCheckGenericFnBounds(TypeCheck &tc, Node *at, SFunction *callee
                 bstr += string(g.bound->fn->caps[i].name);
             }
             tc.Error(at, cat("function value passed to ", g.name, " uses capability ", cap,
-                             ", which exceeds its bound uses { ", bstr, " }"));
+                             ", which exceeds its bound uses ", bstr));
             return;
         }
     }
@@ -254,8 +254,8 @@ inline void GoosyCheckCallCaps(TypeCheck &tc, Node *at, SFunction *callee,
                          cur ? cur->qname : string_view("the global initializer"),
                          " and not provided here");
         if (cur)
-            Append(msg, "; add ", capname, " to the uses of ", cur->qname, " or provide { ",
-                   capname, " = <Impl> } in an enclosing scope");
+            Append(msg, "; add ", capname, " to the uses of ", cur->qname, " or provide ",
+                   capname, " = <Impl> in the enclosing function header");
         else
             Append(msg, "; declare it in an enclosing function's uses or provide it in an enclosing scope");
         tc.Error(at, msg);

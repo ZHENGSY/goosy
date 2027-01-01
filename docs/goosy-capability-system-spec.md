@@ -19,8 +19,8 @@ A capability is not a runtime object. It has four distinct static roles:
 | Role | Form | Meaning |
 |---|---|---|
 | **Declaration** | `cap Clock { fn now() -> u64; }` | Names an interface and its operations. |
-| **Requirement** | `uses { Clock }` / `fn(...) uses { Clock }` | Declares which interfaces the body or function value needs. |
-| **Provision** | `provide { Clock = SystemClock }` | In a lexical scope, resolves an interface name to an implementation namespace. |
+| **Requirement** | `uses Clock` / `fn(...) uses Clock -> T` | Declares which interfaces the body or function value needs. |
+| **Provision** | `provide Clock = SystemClock` (header) / `provide { Clock = SystemClock } { ... }` (local block) | In a lexical scope, resolves an interface name to an implementation namespace. |
 | **Context** | active provisions in lexical scope | The set of available provisions against which requirements are checked. |
 
 The central rule is:
@@ -51,10 +51,10 @@ consistently so capability requirements do not get confused with effects:
 | Form / output | Term |
 |---|---|
 | `cap Clock` | **Capability Declaration** |
-| `uses { Clock }` | **Capability Requirement** |
-| `provide { Clock = SystemClock }` | **Capability Provision** |
+| `uses Clock` | **Capability Requirement** |
+| `provide Clock = SystemClock` | **Capability Provision** |
 | `cap Io = { Clock, Fs };` | **Capability Bundle** |
-| `uses { F }` | **Parameterized Capability Requirement** |
+| `uses F` | **Parameterized Capability Requirement** |
 | `--claims` runtime behavior (`prints`, threads, C calls) | **Runtime Effect Claims** |
 
 ## 2. Capability vs Effect vs Constraint vs Provenance
@@ -80,7 +80,7 @@ notes).
 
 - `cap` declarations, `uses` requirements, `provide` redirection;
 - scalar refinements (`type T = Base where ...`);
-- explicit function-value handles and effect parameters `uses { F }`;
+- explicit function-value handles and effect parameters `uses F`;
 - local lexical `provide` blocks, operation conformance, claims-integrated
   audit, actionable diagnostics;
 - named capability bundles (`cap Io = { Clock, Fs };`) and bundle provision;
@@ -96,28 +96,28 @@ notes).
    | Concept | Current status |
    |---|---|
    | Ordinary function declaration `uses` | Implemented |
-   | Generic function-value `uses { F }` propagation | Implemented |
+   | Generic function-value `uses F` propagation | Implemented |
    | Generic function parameter capability upper bound | Implemented |
    | Block function-value capability propagation | Implemented |
    | Storable function type carrying `uses` | Not part of this model |
    | Free capability-set variables | Not implemented (frozen) |
    | General Effect Row polymorphism | Not implemented (frozen) |
 
-   The new guarantee of `F: fn(...) -> R uses { Clock }` is the capability
+   The new guarantee of `F: fn(...) uses Clock -> R` is the capability
    upper bound, not a complete function-type subtype system. Goose's existing
    `fn(...)` parameter/result shape remains documentation; bound capability
    names are checked against the instantiated function value (named function,
    overload set, or block literal).
 
    ```goose
-   fn apply<F: fn() -> u64 uses { Clock }>() -> u64 uses { F } {
+   fn apply<F: fn() uses Clock -> u64>() uses F -> u64 {
        return F();
    }
    ```
 
    The bound is a capability upper bound. At instantiation, the actual
    function value's effective capabilities must be a subset of the bound;
-   `uses { F }` still carries the actual capabilities polymorphically
+   `uses F` still carries the actual capabilities polymorphically
    (`pure` callers need nothing for a pure handle, effectful callers require
    the handle's capabilities). `fn` signature bounds remain shape
    documentation in Goose; capability bound enforcement is new.
@@ -187,7 +187,7 @@ The immediate next deliverable is **validation** of the existing core
 refined interface contracts) on higher-order callbacks, trailing block
 function values, generic forwarding, and local capability replacement. M5
 already found and fixed one real gap here: block function values now
-participate in `uses { F }` expansion, contextual bounds, and local `provide`
+participate in `uses F` expansion, contextual bounds, and local `provide`
 redirects.
 
 Feature admission rule for every future candidate:
@@ -242,7 +242,7 @@ already provides a realization path for each. The runnable example is
 Two opt-in package/library pieces implement part of these goals outside the
 language core:
 
-- **`packages/capkit/` (ordinary Goose package):** fixed-capacity runtime
+- **`packages/capkit/` (blessed Goose package, `import capkit;`):** fixed-capacity runtime
   capability/effect trace (`record`, `reset_audit`, `count`, `report`),
   deterministic test clock (`set_test_clock`, `advance_test_clock`,
   `test_clock_now`), Fs mock state (`fs_write/fs_read/fs_writes`), Env mock
@@ -292,7 +292,7 @@ differs), `uses` (expanded requirement), `provide` (provision target),
 `cap call ... at file:line`, and `cap op ...` lines; JSON carries `uses`,
 optional `usesDeclared`, `provides`, `capabilityCalls`, and
 `capabilityRedirects`. This distinguishes Source Declaration, Expanded
-Requirement, and Resolved Target. `wider uses { Full }` expands to `Clock, Fs, Ext`, and
+Requirement, and Resolved Target. `wider uses Full` expands to `Clock, Fs, Ext`, and
 `cap call save requires Clock/Fs` is visible, which is exactly the raw data a
 future provenance chain or unused-capability warning needs. Missing-capability
 errors already carry the caller name and an exact repair suggestion; graph
@@ -313,8 +313,8 @@ cap Io = { Clock, Fs };
 cap Ext;
 cap Full = { Io, Ext };        // nested union / alias
 
-fn save(v: u64) -> u64 uses { Io } { ... }
-fn wider() -> u64 uses { Full } { return save(1); } // Full ⊇ Io, accepted
+fn save(v: u64) uses Io -> u64 { ... }
+fn wider() uses Full -> u64 { return save(1); } // Full ⊇ Io, accepted
 ```
 
 Projection is expressed without a new `Fs[read]` operator: define a smaller
@@ -323,8 +323,8 @@ visible statically:
 
 ```goose
 cap ReadOnlyFs { fn read(v: u64) -> u64; }
-fn ReadOnlyFs::read(v: u64) -> u64 uses { Fs } { return Fs::read(v); }
-fn use_ro(v: u64) -> u64 uses { ReadOnlyFs, Fs } { return ReadOnlyFs::read(v); }
+fn ReadOnlyFs::read(v: u64) uses Fs -> u64 { return Fs::read(v); }
+fn use_ro(v: u64) uses ReadOnlyFs, Fs -> u64 { return ReadOnlyFs::read(v); }
 ```
 
 A replacement provider can be provided locally:
@@ -356,12 +356,12 @@ propose missing `uses` from the same audit/call graph, while public functions
 continue to require explicit declarations:
 
 ```goose
-fn private_read() -> u64 uses { Clock } { return Clock::now(); }
-fn public_read() -> u64 uses { Clock } { return private_read(); }
+fn private_read() uses Clock -> u64 { return Clock::now(); }
+fn public_read() uses Clock -> u64 { return private_read(); }
 ```
 
 No inference syntax or implicit capability resolution is added; the current
-`uses { F }` + contextual bounds already handle the polymorphic wrapper case
+`uses F` + contextual bounds already handle the polymorphic wrapper case
 where repeating concrete capability lists would be most cumbersome.
 
 ### M9 — Effect System research
@@ -370,12 +370,12 @@ where repeating concrete capability lists would be most cumbersome.
 requirements; use `--claims` for runtime effects and `uses` for authority.
 
 ```goose
-fn save(v: u64) -> u64 uses { Io } {
+fn save(v: u64) uses Io -> u64 {
     return Fs::write(v) + Clock::now();
 }
 ```
 
-- `uses { Io }` says *which interfaces this function is allowed to call*
+- `uses Io` says *which interfaces this function is allowed to call*
   (capability requirement).
 - `goosy check --claims` separately reports *runtime effects* such as
   `prints`, `uses thread queues`, `spawns or awaits threads`, `exits`, and
@@ -386,7 +386,7 @@ fn save(v: u64) -> u64 uses { Io } {
 Free effect-row variables and row polymorphism remain frozen until a separate
 semantics note can define Effect Row independently of Capability Requirement.
 Current approximations are explicit capability bundles and effect parameters
-`uses { F }` with contextual bounds, both erased at compile time.
+`uses F` with contextual bounds, both erased at compile time.
 
 ### M10 — Language ergonomics
 
@@ -423,10 +423,10 @@ Type-local extensions are ordinary UFCS functions with explicit `uses`:
 
 ```goose
 struct Reader { fd: u64 }
-fn twice(r: Reader) -> u64 uses { Fs } {
+fn twice(r: Reader) uses Fs -> u64 {
     return Fs::read(r.fd) + Fs::read(r.fd);
 }
-fn main() uses { Io } {
+fn main() uses Io {
     let r = Reader { fd: 5 };
     print(r.twice(), "\n"); // UFCS, with Fs checked through uses
 }
@@ -475,7 +475,7 @@ Test layers:
 | Capabilities × defer | capability calls in `defer` bodies follow the enclosing function's `uses` | `goosy_defer_capability.goose`, `goosy_defer_capability_missing.goose` |
 | Capabilities × namespaces | multi-segment qualified names (`app::Clock::now`) work for declarations, calls, `uses` and `provide` | `goosy_namespaced_capability.goose`, `cap_props.py` |
 | Capabilities × packages | a package can declare a capability/interface and implement qualified operations (`capmod::Clock::now`); imports preserve capability identity | `test/packages/pkg_capmod.goose` |
-| Capabilities × block function values | trailing-block callbacks participate in `uses { F }`, contextual bounds and local `provide` | `goosy_contextual_block_values.goose` |
+| Capabilities × block function values | trailing-block callbacks participate in `uses F`, contextual bounds and local `provide` | `goosy_contextual_block_values.goose` |
 | Capabilities × generic forwarding | multi-layer generic forwarding preserves pure/effectful distinctions | `goosy_effect_polymorphism.goose`, `cap_props.py` |
 | Capabilities × refinement | interface contract refinement and lexical/runtime trust boundary | `goosy_cap_refined_contract.goose`, `goosy_refine_trust_boundary.goose` |
 
@@ -491,10 +491,10 @@ by fixtures.
   simple namespace-convention capabilities.
 - Use `provide` at the lexical boundary where the implementation is chosen;
   do not expect a top-level helper declared outside the scope to be rewritten.
-- Use named capability bundles for reusable requirement groups; use `provide { Io =
-  Impl }` when one implementation namespace satisfies all members.
-- Use `uses { F }` for effect-polymorphic generic handles; use contextual
-  bounds `F: fn(...) uses { ... }` to restrict what may be passed.
+- Use named capability bundles for reusable requirement groups; use `provide Io =
+  Impl` when one implementation namespace satisfies all members.
+- Use `uses F` for effect-polymorphic generic handles; use contextual
+  bounds `F: fn(...) uses ...` to restrict what may be passed.
 - Keep runtime value validation in ordinary checks / `requires`; refinements
   and capability contract refinements are static contracts.
 

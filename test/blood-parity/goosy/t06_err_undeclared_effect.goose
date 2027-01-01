@@ -3,7 +3,7 @@
 // A pure function may not perform/call an effectful operation.
 cap Logger;
 
-fn Logger::log(msg: i64) uses { Logger } {}
+fn Logger::log(msg: i64) uses Logger {}
 
 fn pure_function() -> i64 {
     Logger::log(42);

@@ -391,7 +391,7 @@ inline void ResolveGoosyDecls(Ast &ast, vector<Diagnostic> &errors) {
                 addCap(cap, u.line);
                 continue;
             }
-            // A generic function parameter in `uses { F }` stands for the
+            // A generic function parameter in `uses F` stands for the
             // capability set of the function value bound to F.
             const GenericParam *gp = nullptr;
             for (auto &g : sf->generics)
@@ -414,7 +414,7 @@ inline void ResolveGoosyDecls(Ast &ast, vector<Diagnostic> &errors) {
         sf->caps = std::move(kept);
         sf->provides = ResolveProvides(sf->provides, sf->ns);
         // Resolve capabilities in contextual function bounds
-        // (`F: fn(...) -> T uses { Clock }`).
+        // (`F: fn(...) uses Clock -> T`).
         for (auto &g : sf->generics) {
             if (!g.bound || g.bound->kind != TY_FN || g.bound->fn->caps.empty()) continue;
             vector<CapUse> bkept;

@@ -2,8 +2,8 @@
 // Capabilities are matched by name, not merely by whether the caller uses any.
 cap Clock;
 cap Fs;
-fn Clock::now() -> u64 uses { Clock } { return 1; }
-fn observe() -> u64 uses { Fs } {
+fn Clock::now() uses Clock -> u64 { return 1; }
+fn observe() uses Fs -> u64 {
     return Clock::now();
 }
-fn main() uses { Fs } { print(observe(), "\n"); }
+fn main() uses Fs { print(observe(), "\n"); }

@@ -15,7 +15,7 @@ in its namespace:
 
 ```goose
 cap Clock;
-fn Clock::now() -> u64 uses { Clock } { ... }
+fn Clock::now() uses Clock -> u64 { ... }
 ```
 
 That convention is sufficient for simple mocks, but has two gaps:
@@ -50,12 +50,12 @@ separate and may include interface capabilities.
 ## 3. Semantics
 
 - **Default implementations** live in the capability's namespace as before
-  (`fn Clock::now() -> u64 uses { Clock } { ... }`). If such a function has
+  (`fn Clock::now() uses Clock -> u64 { ... }`). If such a function has
   the same name as a declared operation, its signature must match one
   declared overload; otherwise resolution reports:
   `capability default implementation Clock::now is not compatible with its
   declared operation Clock::now`.
-- **Provider conformance** for `provide { Clock = MockClock }` uses the
+- **Provider conformance** for `provide Clock = MockClock` uses the
   declared interface when present: every operation name needs at least one
   compatible overload in `MockClock`, even if never called. Overloads share
   one operation name; call-site types are still checked normally.

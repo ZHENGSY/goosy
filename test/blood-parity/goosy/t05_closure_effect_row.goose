@@ -5,15 +5,15 @@
 // EXPECT: 7
 cap Log;
 
-fn Log::log(msg: i64) uses { Log } {
+fn Log::log(msg: i64) uses Log {
     print(msg);
 }
 fn PrintLog::log(msg: i64) {
     print(msg);
 }
 
-fn run_with_log() provide { Log = PrintLog } {
-    fn f() uses { Log } {
+fn run_with_log() provide Log = PrintLog {
+    fn f() uses Log {
         Log::log(42);
         Log::log(7);
     }

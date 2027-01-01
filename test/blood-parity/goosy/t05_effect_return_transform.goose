@@ -10,19 +10,19 @@ cap Op;
 var reader_value: i64 = 0;
 var op_count: i64 = 0;
 
-fn Reader::ask() -> i64 uses { Reader } { return 0; }
-fn Op::tick() uses { Op } {}
+fn Reader::ask() uses Reader -> i64 { return 0; }
+fn Op::tick() uses Op {}
 
 fn WithValue::ask() -> i64 { return reader_value; }
 fn CountOps::tick() { op_count = op_count + 1; }
 
-fn run_double() -> i64 provide { Reader = WithValue } {
+fn run_double() provide Reader = WithValue -> i64 {
     reader_value = 5;
     let x: i64 = Reader::ask();
     return (x + 5) * 2;
 }
 
-fn run_count() -> i64 provide { Op = CountOps } {
+fn run_count() provide Op = CountOps -> i64 {
     op_count = 0;
     Op::tick();
     Op::tick();

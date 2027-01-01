@@ -6,13 +6,13 @@ cap Emit;
 
 var total: i64 = 0;
 
-fn Emit::emit(val: i64) uses { Emit } {}
+fn Emit::emit(val: i64) uses Emit {}
 fn Accumulator::emit(val: i64) {
     total = total + val;
 }
 
-fn accumulated() -> i64 provide { Emit = Accumulator } {
-    fn emit_range(n: i64) uses { Emit } {
+fn accumulated() provide Emit = Accumulator -> i64 {
+    fn emit_range(n: i64) uses Emit {
         var i: i64 = 1;
         while i <= n {
             Emit::emit(i);

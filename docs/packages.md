@@ -53,6 +53,10 @@ import gfx;
 import physics;
 ```
 
+Goosy adds the repository-local `capkit` package to the blessed table, so
+`import capkit;` resolves to `packages/capkit` (no path declaration needed)
+in a source tree or an installed Goosy tree.
+
 The first time, the compiler fetches the package from its repository at the
 pinned tag into `~/.goose/pkg`, builds its C with cmake and the C compiler,
 and keeps both. A compiler configured with

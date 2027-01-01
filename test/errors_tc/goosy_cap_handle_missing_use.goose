@@ -2,7 +2,7 @@
 // A compile-time handle passed as a generic function value is still checked
 // against the instantiated callee's `uses`.
 cap Clock;
-fn SystemClock::now() -> u64 uses { Clock } { return 10; }
+fn SystemClock::now() uses Clock -> u64 { return 10; }
 fn read_without<Read>() -> u64 { return Read(); }
 fn main() {
     print(read_without(SystemClock::now), "\n");

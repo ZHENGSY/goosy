@@ -20,9 +20,9 @@ Goosy 的效应设计借鉴了 [Blood 编程语言](https://github.com/jkindrix/
 
 | 优先级 | 特性 | 语法 | 状态 |
 |---|---|---|---|
-| P0 | 具名能力与 `uses` 契约 | `cap Clock;` / `fn f() uses { Clock }` | 已实现 |
+| P0 | 具名能力与 `uses` 契约 | `cap Clock;` / `fn f() uses Clock` | 已实现 |
 | P1 | 标量细化类型 | `type Month = u8 where self >= 1 && self <= 12;` | 已实现（仅编译期常量） |
-| P2 | 静态能力供给 | `provide { Clock = MockClock }` | 已实现（词法静态重定向） |
+| P2 | 静态能力供给 | `provide Clock = MockClock` | 已实现（词法静态重定向） |
 | P3 | 显式能力句柄 | 泛型函数值参数 | 过渡方案；完整的效应集合多态推迟实现 |
 
 ### P0：能力与 `uses`
@@ -31,11 +31,11 @@ Goosy 的效应设计借鉴了 [Blood 编程语言](https://github.com/jkindrix/
 cap Clock;
 cap Fs;
 
-fn Clock::now() -> u64 uses { Clock } { return 100; }
-fn Fs::write(v: u64) -> u64 uses { Fs } { return v + 1; }
+fn Clock::now() uses Clock -> u64 { return 100; }
+fn Fs::write(v: u64) uses Fs -> u64 { return v + 1; }
 
-fn stamp() -> u64 uses { Clock } { return Clock::now(); }
-fn save(v: u64) -> u64 uses { Fs, Clock } {
+fn stamp() uses Clock -> u64 { return Clock::now(); }
+fn save(v: u64) uses Fs, Clock -> u64 {
     return Fs::write(v) + Clock::now();
 }
 ```
@@ -67,10 +67,10 @@ let bad: Month = 13;     // compile-time error: value 13 does not satisfy ...
 ```goose
 cap Clock;
 
-fn Clock::now() -> u64 uses { Clock } { return 100; }
+fn Clock::now() uses Clock -> u64 { return 100; }
 fn MockClock::now() -> u64 { return 7; }
 
-fn pure_clock() -> u64 provide { Clock = MockClock } {
+fn pure_clock() provide Clock = MockClock -> u64 {
     return Clock::now();       // resolved at compile time to MockClock::now()
 }
 ```
@@ -82,7 +82,7 @@ fn pure_clock() -> u64 provide { Clock = MockClock } {
 完整的效应多态尚未实现。当前的过渡模式是把普通的泛型函数值作为显式句柄传递：
 
 ```goose
-fn read_with<Read>() -> u64 uses { Clock } {
+fn read_with<Read>() uses Clock -> u64 {
     return Read();             // Clock is declared conservatively
 }
 
@@ -101,9 +101,9 @@ Goosy 是对 Goose 现有合约机制（`requires`/`ensures`、claims、`checkfr
 
 | 需求 | Goose 现状 | Goosy 做法 |
 |---|---|---|
-| 在签名中标明函数可能使用时钟或文件系统 | 只能靠约定、命名或代码审查；没有编译器强制的权限声明 | `fn f() uses { Clock, Fs }`；调用方必须声明或用 `provide` 消解该能力 |
+| 在签名中标明函数可能使用时钟或文件系统 | 只能靠约定、命名或代码审查；没有编译器强制的权限声明 | `fn f() uses Clock, Fs`；调用方必须声明或用 `provide` 消解该能力 |
 | 用编译器证明某个辅助函数不接触外部权限 | 无法表达为可检查属性 | 缺少 `uses` 声明的能力调用即类型错误 |
-| 在词法作用域内替换实现且无运行时分派 | 逐层传递函数值/结构体（污染签名），或用全局开关（运行时状态，易串扰） | `fn f() provide { Clock = FixedClock }`，编译期词法重定向 `Cap::op` |
+| 在词法作用域内替换实现且无运行时分派 | 逐层传递函数值/结构体（污染签名），或用全局开关（运行时状态，易串扰） | `fn f() provide Clock = FixedClock`，编译期词法重定向 `Cap::op` |
 | 阻止带能力要求的函数值传入纯高阶函数 | 函数值只携带类型，不携带能力需求 | 泛型被调用方实例化时检查 |
 | 给标量领域概念一个可复用的名字与不变量 | 在每个使用点重复 `requires`/`ensures`、断言或校验 helper | `type Month = u8 where self >= 1 && self <= 12;`，在所有常量装配点检查 |
 | 收窄已有领域类型 | 在每个使用点重复条件 | `type SmallMonth = Month where self <= 6;` |
@@ -119,9 +119,9 @@ Goosy 的效应相关设计直接对照 [`jkindrix/blood`](https://github.com/jk
 
 Goosy 从 Blood 借鉴了什么：
 
-- **效应是函数契约的一部分。** Blood 写作 `fn f() -> T / {Effect}`，检查函数推断出的效应是否为所声明行的子集。Goosy 写作 `fn f() -> T uses { Eff }`，拒绝函数体中出现未声明的能力。
+- **效应是函数契约的一部分。** Blood 写作 `fn f() -> T / {Effect}`，检查函数推断出的效应是否为所声明行的子集。Goosy 写作 `fn f() uses Eff -> T`，拒绝函数体中出现未声明的能力。
 - **效应行具有方向性。** Blood 中 `pure <: effectful`，反之不成立。Goosy 同样接受纯函数值出现在期望「使用能力的句柄」的位置，而把有效应函数值传给未声明（或未供给）该能力的被调用方时予以拒绝。
-- **handler 尽量在静态层面履行效应。** Blood 的 `with Handler handle { ... }` 为一个动态区域履行效应。Goosy 的 `provide { Eff = Impl }` 在编译期履行并重定向能力，没有运行时证据、continuation 或 handler 状态。
+- **handler 尽量在静态层面履行效应。** Blood 的 `with Handler handle { ... }` 为一个动态区域履行效应。Goosy 的 `provide Eff = Impl` 在编译期履行并重定向能力，没有运行时证据、continuation 或 handler 状态。
 - **纯度/效应检查是类型层面的义务。** 两种语言都不允许有效应函数伪装成纯函数。
 
 第二套对照套件针对另行安装的 `anomalyco/blood` 0.0.27 工具链（`~/.blood/bin/blood`），其 service 与 layer 模型更接近 Goosy 的静态能力。其中与 Goosy 相关的示例改编为样例 37–44，并与真实 Blood 0.0.27 编译器执行的确定性探针逐一比对；完整的检查表与非等价性说明见 [`test/blood-examples/README.md`](test/blood-examples/README.md)。该套件 10/10 项通过：8 组逐字节一致的输出配对，外加 Blood 的运行时细化陷阱（退出码 101）对照 Goosy 对同一非法常量的编译期拒绝。

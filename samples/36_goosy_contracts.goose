@@ -4,8 +4,8 @@
 cap Clock;
 cap Fs;
 
-fn Clock::now() -> u64 uses { Clock } { return 100; }
-fn Fs::write(v: u64) -> u64 uses { Fs } { return v + 1; }
+fn Clock::now() uses Clock -> u64 { return 100; }
+fn Fs::write(v: u64) uses Fs -> u64 { return v + 1; }
 
 fn MockClock::now() -> u64 { return 7; }
 fn MockFs::write(v: u64) -> u64 { return v + 2; }
@@ -18,20 +18,20 @@ fn quarter(m: Month) -> u8 {
     return (m - 1) / 3 + 1;
 }
 
-fn stamp() -> u64 uses { Clock } { return Clock::now(); }
+fn stamp() uses Clock -> u64 { return Clock::now(); }
 
-fn save(v: u64) -> u64 uses { Fs, Clock } {
+fn save(v: u64) uses Fs, Clock -> u64 {
     return Fs::write(v) + Clock::now();
 }
 
-fn pure_save(v: u64) -> u64 provide { Clock = MockClock, Fs = MockFs } {
+fn pure_save(v: u64) provide Clock = MockClock, Fs = MockFs -> u64 {
     return Fs::write(v) + Clock::now();
 }
 
 // P3 explicit handle: the implementation is chosen at the call site.
-fn read_with<Read>() -> u64 uses { Clock } { return Read(); }
+fn read_with<Read>() uses Clock -> u64 { return Read(); }
 
-fn main() uses { Clock, Fs } {
+fn main() uses Clock, Fs {
     let m: Month = 12;
     let s: SmallMonth = 6;
     let r: Ratio = 0.5;

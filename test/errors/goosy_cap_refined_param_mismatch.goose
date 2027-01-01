@@ -6,6 +6,6 @@ cap Network {
 }
 
 fn MockNetwork::connect(p: u32) -> u32 { return p; }
-fn f() -> Port provide { Network = MockNetwork } { return Network::connect(80); }
+fn f() provide Network = MockNetwork -> Port { return Network::connect(80); }
 
 fn main() {}

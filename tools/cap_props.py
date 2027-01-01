@@ -10,7 +10,7 @@ programs and checks composition properties:
     direct and nested code, not an independently checked top-level helper.
   * Bundle normalization: nested/reordered bundle spellings normalize to the
     same requirement set.
-  * Generic forwarding: uses { F } propagates through two generic layers for
+  * Generic forwarding: uses F propagates through two generic layers for
     pure and effectful handles.
   * Erasure equivalence: equivalent direct implementation calls and static
     provide calls produce the same observable output.
@@ -35,11 +35,11 @@ CASES = [
         """
 cap A;
 cap B;
-fn A::touch() -> u64 uses { A } { return 1; }
-fn B::touch() -> u64 uses { B } { return 2; }
+fn A::touch() uses A -> u64 { return 1; }
+fn B::touch() uses B -> u64 { return 2; }
 fn ImplA::touch() -> u64 { return 1; }
 fn ImplB::touch() -> u64 { return 2; }
-fn need_a() -> u64 uses { A } { return A::touch(); }
+fn need_a() uses A -> u64 { return A::touch(); }
 fn main() {
     provide { A = ImplA, B = ImplB } {
         print(need_a());
@@ -54,10 +54,10 @@ fn main() {
         """
 cap A;
 cap B;
-fn A::touch() -> u64 uses { A } { return 1; }
-fn B::touch() -> u64 uses { B } { return 2; }
+fn A::touch() uses A -> u64 { return 1; }
+fn B::touch() uses B -> u64 { return 2; }
 fn ImplB::touch() -> u64 { return 2; }
-fn need_a() -> u64 uses { A } { return A::touch(); }
+fn need_a() uses A -> u64 { return A::touch(); }
 fn main() {
     provide { B = ImplB } {
         print(need_a());
@@ -71,14 +71,14 @@ fn main() {
         True,
         """
 cap Clock;
-fn Clock::now() -> u64 uses { Clock } { return 100; }
+fn Clock::now() uses Clock -> u64 { return 100; }
 fn MockClock::now() -> u64 { return 7; }
-fn helper() -> u64 uses { Clock } { return Clock::now(); }
-fn main() uses { Clock } {
+fn helper() uses Clock -> u64 { return Clock::now(); }
+fn main() uses Clock {
     var x: u64 = 0;
     provide { Clock = MockClock } {
         x = Clock::now();
-        fn nested() -> u64 uses { Clock } { return Clock::now(); }
+        fn nested() uses Clock -> u64 { return Clock::now(); }
         x = x + nested();
     }
     print(helper(), " ", x, " ", Clock::now());
@@ -97,13 +97,13 @@ cap BC = { B, C };
 cap N1 = { A, B, C };
 cap N2 = { C, A, BC };
 cap N3 = { A, BC };
-fn A::op() -> u64 uses { A } { return 1; }
-fn B::op() -> u64 uses { B } { return 2; }
-fn C::op() -> u64 uses { C } { return 3; }
-fn f1() -> u64 uses { N1 } { return A::op() + B::op() + C::op(); }
-fn f2() -> u64 uses { N2 } { return A::op() + B::op() + C::op(); }
-fn f3() -> u64 uses { N3 } { return A::op() + B::op() + C::op(); }
-fn main() uses { N1 } { print(f1(), " ", f2(), " ", f3()); }
+fn A::op() uses A -> u64 { return 1; }
+fn B::op() uses B -> u64 { return 2; }
+fn C::op() uses C -> u64 { return 3; }
+fn f1() uses N1 -> u64 { return A::op() + B::op() + C::op(); }
+fn f2() uses N2 -> u64 { return A::op() + B::op() + C::op(); }
+fn f3() uses N3 -> u64 { return A::op() + B::op() + C::op(); }
+fn main() uses N1 { print(f1(), " ", f2(), " ", f3()); }
 """,
         "6 6 6",
     ),
@@ -112,12 +112,12 @@ fn main() uses { N1 } { print(f1(), " ", f2(), " ", f3()); }
         True,
         """
 cap Clock;
-fn Clock::now() -> u64 uses { Clock } { return 100; }
+fn Clock::now() uses Clock -> u64 { return 100; }
 fn MockClock::now() -> u64 { return 7; }
-fn apply<F>() -> u64 uses { F } { return F(); }
-fn forward<F>() -> u64 uses { F } { return apply(F); }
+fn apply<F>() uses F -> u64 { return F(); }
+fn forward<F>() uses F -> u64 { return apply(F); }
 fn pure() -> u64 { return forward(MockClock::now); }
-fn main() uses { Clock } { print(forward(Clock::now), " ", pure()); }
+fn main() uses Clock { print(forward(Clock::now), " ", pure()); }
 """,
         "100 7",
     ),
@@ -126,9 +126,9 @@ fn main() uses { Clock } { print(forward(Clock::now), " ", pure()); }
         False,
         """
 cap Clock;
-fn Clock::now() -> u64 uses { Clock } { return 100; }
-fn apply<F>() -> u64 uses { F } { return F(); }
-fn forward<F>() -> u64 uses { F } { return apply(F); }
+fn Clock::now() uses Clock -> u64 { return 100; }
+fn apply<F>() uses F -> u64 { return F(); }
+fn forward<F>() uses F -> u64 { return apply(F); }
 fn main() { print(forward(Clock::now)); }
 """,
         "",
@@ -138,7 +138,7 @@ fn main() { print(forward(Clock::now)); }
         True,
         """
 cap Clock;
-fn Clock::now() -> u64 uses { Clock } { return 100; }
+fn Clock::now() uses Clock -> u64 { return 100; }
 fn MockClock::now() -> u64 { return 7; }
 fn main() {
     var a: u64 = 0;
@@ -155,8 +155,8 @@ fn main() {
         False,
         """
 cap Clock;
-fn Clock::now() -> u64 uses { Clock } { return 10; }
-coro fn tick() yield u64 uses { Clock } { yield Clock::now(); }
+fn Clock::now() uses Clock -> u64 { return 10; }
+coro fn tick() yield u64 uses Clock { yield Clock::now(); }
 fn main() { var c = tick {}; let v = resume(c); print(v); }
 """,
         "",
@@ -166,8 +166,8 @@ fn main() { var c = tick {}; let v = resume(c); print(v); }
         False,
         """
 cap Clock;
-fn Clock::now() -> u64 uses { Clock } { return 10; }
-thread_fn worker() uses { Clock } { print(Clock::now()); }
+fn Clock::now() uses Clock -> u64 { return 10; }
+thread_fn worker() uses Clock { print(Clock::now()); }
 fn main() { let t = thread_spawn(worker); thread_wait(t); }
 """,
         "",
@@ -178,8 +178,8 @@ fn main() { let t = thread_spawn(worker); thread_wait(t); }
         """
 namespace app;
 cap Clock;
-fn app::Clock::now() -> u64 uses { app::Clock } { return 10; }
-fn ::main() uses { app::Clock } { print(app::Clock::now()); }
+fn app::Clock::now() uses app::Clock -> u64 { return 10; }
+fn ::main() uses app::Clock { print(app::Clock::now()); }
 """,
         "10",
     ),

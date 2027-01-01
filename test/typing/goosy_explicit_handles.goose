@@ -5,7 +5,7 @@
 // implemented; a callee that calls a capability-using handle declares `uses`.
 cap Clock;
 
-fn SystemClock::now() -> u64 uses { Clock } {
+fn SystemClock::now() uses Clock -> u64 {
     return 10;
 }
 
@@ -13,7 +13,7 @@ fn MockClock::now() -> u64 {
     return 20;
 }
 
-fn read_with<Read>() -> u64 uses { Clock } {
+fn read_with<Read>() uses Clock -> u64 {
     return Read();
 }
 
@@ -21,7 +21,7 @@ fn read_without<Read>() -> u64 {
     return Read();
 }
 
-fn main() uses { Clock } {
+fn main() uses Clock {
     print(read_with(SystemClock::now), " ", read_with(MockClock::now), " ",
           read_without(MockClock::now));
 }

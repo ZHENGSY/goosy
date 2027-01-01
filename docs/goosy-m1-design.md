@@ -22,7 +22,7 @@ provide { Clock = MockClock, Fs = MockFs } {
 The rule is the same as function-body `provide`: `Cap::op(...)` calls in the
 scope resolve at compile time to `Impl::op(...)`, and calls requiring a
 provided capability are discharged. The scope ends at the closing brace.
-Ordinary `provide` on a function header remains supported and unchanged.
+Ordinary `provide` on a function header remains supported, written without braces as `fn f() provide Cap = Impl uses ... -> T` (or before the result type when there is no `uses` clause).
 
 Nested functions declared inside the block inherit the local provision
 (`SFunction::inheritedprovides`, set when the nested function is declared).
@@ -45,11 +45,11 @@ capability's namespace:
 
 ```goose
 cap Clock;
-fn Clock::now() -> u64 uses { Clock } { ... }
+fn Clock::now() uses Clock -> u64 { ... }
 ```
 
-When resolving any `provide { Clock = Impl }` (function header or local
-block), the compiler checks that `Impl` exposes at least one compatible
+When resolving any header `provide Clock = Impl` or local
+`provide { Clock = Impl } { ... }` block, the compiler checks that `Impl` exposes at least one compatible
 overload for each operation name in `Clock`'s namespace. Overloads of one leaf
 name are treated as one parametric operation (matching the Blood-adapted
 `Emit::emit(i32) / Emit::emit(i64)` pattern); only one compatible overload is
@@ -91,7 +91,7 @@ checks, or `abortfree`.
 - Unknown capability declarations in `uses` or `provide` append
   `; did you mean <Cap>?` when a close edit-distance match exists.
 - Missing-capability call errors append the exact repair:
-  `; add Clock to the uses of main or provide { Clock = <Impl> } in an enclosing scope`
+  `; add Clock to the uses of main or provide Clock = <Impl> in the enclosing function header`
   (or the global-initializer equivalent), while preserving the existing
   stable substring.
 - Missing provided operations name the implementation namespace, leaf, and

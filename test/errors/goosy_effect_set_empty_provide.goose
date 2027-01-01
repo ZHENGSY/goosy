@@ -2,6 +2,6 @@
 cap Empty = {};
 
 fn Mock::now() -> u64 { return 1; }
-fn f() -> u64 provide { Empty = Mock } { return 1; }
+fn f() provide Empty = Mock -> u64 { return 1; }
 
 fn main() {}

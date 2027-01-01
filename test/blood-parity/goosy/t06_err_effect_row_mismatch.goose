@@ -4,18 +4,18 @@
 cap Log;
 cap State;
 
-fn Log::log(msg: i64) uses { Log } {}
-fn State::get() -> i64 uses { State } { return 0; }
+fn Log::log(msg: i64) uses Log {}
+fn State::get() uses State -> i64 { return 0; }
 
-fn needs_log() -> i64 uses { Log } {
+fn needs_log() uses Log -> i64 {
     Log::log(42);
     return 0;
 }
 
-fn needs_state() -> i64 uses { State } {
+fn needs_state() uses State -> i64 {
     return needs_log();
 }
 
-fn main() uses { State } {
+fn main() uses State {
     print(needs_state());
 }

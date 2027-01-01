@@ -15,7 +15,7 @@ Goose. What it adds is a set of **compile-time contracts**:
 
 - `cap` + `uses`: write into a signature which external authorities a function
   may use, and let the compiler check callers against it;
-- `provide { Cap = Impl }`: statically redirect a capability name to an
+- `provide Cap = Impl`: statically redirect a capability name to an
   implementation namespace inside a lexical scope;
 - explicit capability handles: let a caller pass an implementation as an
   ordinary generic function value while keeping purity checkable;
@@ -77,19 +77,19 @@ Goosy makes authority part of the function contract:
 cap Clock;
 cap Fs;
 
-fn Clock::now() -> u64 uses { Clock } { return 100; }
-fn Fs::write(v: u64) -> u64 uses { Fs } { return v + 1; }
+fn Clock::now() uses Clock -> u64 { return 100; }
+fn Fs::write(v: u64) uses Fs -> u64 { return v + 1; }
 
 // Pure by construction: calling Clock::now or Fs::write here is rejected.
 fn elapsed(start: u64, end: u64) -> u64 {
     return end - start;
 }
 
-fn stamp() -> u64 uses { Clock } {
+fn stamp() uses Clock -> u64 {
     return Clock::now();
 }
 
-fn save(v: u64) -> u64 uses { Fs, Clock } {
+fn save(v: u64) uses Fs, Clock -> u64 {
     return Fs::write(v) + Clock::now();
 }
 ```
@@ -107,9 +107,9 @@ Things this makes possible that Goose cannot express directly:
 - **A compiler-checked purity proof for a helper.** In Goosy, a function with
   no `uses` clause that calls a capability-requiring function is a type error.
 - **Refactor alarms.** Adding `Clock::now()` deep inside a helper forces every
-  caller up the chain to declare `uses { Clock }` or discharge it with
+  caller up the chain to declare `uses Clock` or discharge it with
   `provide`. The same edit in Goose would compile silently.
-- **Capabilities match by name.** `uses { Fs }` does not satisfy a call that
+- **Capabilities match by name.** `uses Fs` does not satisfy a call that
   requires `Clock`.
 - **Checking at generic instantiation.** Passing a capability-using function
   value into a generic parameter is checked when the callee is instantiated,
@@ -135,18 +135,18 @@ Goosy's `provide` is a function-body lexical binding:
 cap Clock;
 cap Fs;
 
-fn Clock::now() -> u64 uses { Clock } { return 100; }
-fn Fs::write(v: u64) -> u64 uses { Fs } { return v + 1; }
+fn Clock::now() uses Clock -> u64 { return 100; }
+fn Fs::write(v: u64) uses Fs -> u64 { return v + 1; }
 
 fn FixedClock::now() -> u64 { return 7; }
 fn MemFs::write(v: u64) -> u64 { return v + 2; }
 
-fn test_save(v: u64) -> u64 provide { Clock = FixedClock, Fs = MemFs } {
+fn test_save(v: u64) provide Clock = FixedClock, Fs = MemFs -> u64 {
     return Fs::write(v) + Clock::now();   // resolved statically to the fakes
 }
 
-fn nested_mock() -> u64 provide { Clock = FixedClock } {
-    fn inner() -> u64 uses { Clock } {
+fn nested_mock() provide Clock = FixedClock -> u64 {
+    fn inner() uses Clock -> u64 {
         return Clock::now();              // outer provide applies to inner
     }
     return inner();
@@ -181,13 +181,13 @@ interim explicit-handle pattern:
 ```goose
 cap Clock;
 
-fn SystemClock::now() -> u64 uses { Clock } { return 10; }
+fn SystemClock::now() uses Clock -> u64 { return 10; }
 fn MockClock::now() -> u64 { return 20; }
 
-fn read_with<Read>() -> u64 uses { Clock } { return Read(); }
+fn read_with<Read>() uses Clock -> u64 { return Read(); }
 fn read_without<Read>() -> u64 { return Read(); }
 
-fn main() uses { Clock } {
+fn main() uses Clock {
     print(read_with(SystemClock::now), " ",
           read_with(MockClock::now), " ",
           read_without(MockClock::now), "\n");   // 10 20 20
@@ -207,7 +207,7 @@ exactly that missing piece:
   search, dictionary, or dispatch table.
 
 The conservative side is deliberate: even when passed the pure
-`MockClock::now`, `read_with` must still declare `uses { Clock }`. Full effect
+`MockClock::now`, `read_with` must still declare `uses Clock`. Full effect
 polymorphism would make effect sets generic parameters with subset inference;
 that is deferred.
 
@@ -279,20 +279,20 @@ import std;
 cap Clock;
 cap Fs;
 
-fn Clock::now() -> u64 uses { Clock } { return 100; }
-fn Fs::write(v: u64) -> u64 uses { Fs } { return v + 1; }
+fn Clock::now() uses Clock -> u64 { return 100; }
+fn Fs::write(v: u64) uses Fs -> u64 { return v + 1; }
 fn FixedClock::now() -> u64 { return 7; }
 fn MemFs::write(v: u64) -> u64 { return v + 2; }
 
-fn save(v: u64) -> u64 uses { Fs, Clock } {
+fn save(v: u64) uses Fs, Clock -> u64 {
     return Fs::write(v) + Clock::now();
 }
 
-fn test_save(v: u64) -> u64 provide { Clock = FixedClock, Fs = MemFs } {
+fn test_save(v: u64) provide Clock = FixedClock, Fs = MemFs -> u64 {
     return Fs::write(v) + Clock::now();
 }
 
-fn read_with<Read>() -> u64 uses { Clock } { return Read(); }
+fn read_with<Read>() uses Clock -> u64 { return Read(); }
 fn read_without<Read>() -> u64 { return Read(); }
 
 type Month = u8 where self >= 1 && self <= 12;
@@ -300,7 +300,7 @@ type SmallMonth = Month where self <= 6;
 
 fn quarter(m: Month) -> u8 { return (m - 1) / 3 + 1; }
 
-fn main() uses { Clock, Fs } {
+fn main() uses Clock, Fs {
     let m: Month = 12;
     let s: SmallMonth = 6;
     print("real ", save(5), " mock ", test_save(5), "\n");
@@ -405,12 +405,12 @@ between Goosy and Goose 2026.6 sharper:
   `provide { Io = MockIo }` binds a whole bundle to one namespace after
   checking every member. Goose 2026.6 can only pass carefully threaded
   function values or use runtime switches for the same substitution.
-- **Effect-polymorphic generic handles.** `uses { F }` expands per
+- **Effect-polymorphic generic handles.** `uses F` expands per
   instantiation to the capabilities of the function value bound to `F`:
   `apply(MockClock::now)` can be called from a pure function while
   `apply(SystemClock::now)` requires `Clock`. Goose's generic function values
   carry types, not capability requirements.
-- **Contextual function bounds.** `F: fn() -> u64 uses { Clock }` puts a
+- **Contextual function bounds.** `F: fn() uses Clock -> u64` puts a
   capability upper bound on a generic function parameter; the bound is checked
   at instantiation and rejects a handle using undeclared capabilities. Because
   Goose function values are compile-time entities, this is the sound,

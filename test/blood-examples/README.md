@@ -152,8 +152,8 @@ because their external packages were not built in this environment:
 
 | Blood 0.0.27 | Goosy |
 |---|---|
-| `service Name` + `needs { Name }` | `cap Name;` + operation functions with `uses { Name }` |
-| `provide { Layer } { ... }` at a root/test | `provide { Cap = Impl }` lexically on a function; nested helpers for nested scopes |
+| `service Name` + `needs { Name }` | `cap Name;` + operation functions with `uses Name` |
+| `provide { Layer } { ... }` at a root/test | `provide Cap = Impl` lexically on a function (header) or `provide { Cap = Impl } { ... }` block; nested helpers for nested scopes |
 | Stateful layer/Fresh `provide` block | Ordinary static variables reset by the mock namespace/provider wrapper |
 | `std.tasks.Tasks` with `Deterministic`/`PoolTasks` layers | `cap Tasks;` with mock namespaces and Goosy `par for` where parallel behavior is wanted |
 | `type Percent = u64 where self <= 100`; `.check`/runtime trap | Same `where` alias, but only compile-time constant checking; runtime helper only emulates observable `.check` in samples |

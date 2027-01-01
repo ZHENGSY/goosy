@@ -7,14 +7,14 @@ import std;
 
 cap Tasks;
 
-fn Tasks::mode() -> u8[:] uses { Tasks } { return "default"; }
-fn Tasks::all_add(x: u64, y: u64) -> u64 uses { Tasks } { return (x * 2) + (y + 3); }
-fn Tasks::first_success(fail_first: bool, first: u64, second: u64) -> u64 uses { Tasks } {
+fn Tasks::mode() uses Tasks -> u8[:] { return "default"; }
+fn Tasks::all_add(x: u64, y: u64) uses Tasks -> u64 { return (x * 2) + (y + 3); }
+fn Tasks::first_success(fail_first: bool, first: u64, second: u64) uses Tasks -> u64 {
     if fail_first { return second; }
     return first;
 }
-fn Tasks::first_error(code1: u64, code2: u64) -> u64 uses { Tasks } { return code1; }
-fn Tasks::total_set_bits(bytes: u8[:]) -> u64 uses { Tasks } {
+fn Tasks::first_error(code1: u64, code2: u64) uses Tasks -> u64 { return code1; }
+fn Tasks::total_set_bits(bytes: u8[:]) uses Tasks -> u64 {
     var sum: u64 = 0;
     for b in bytes {
         let v = b as u64;
@@ -22,7 +22,7 @@ fn Tasks::total_set_bits(bytes: u8[:]) -> u64 uses { Tasks } {
     }
     return sum;
 }
-fn Tasks::widen(bytes: u8[:], out: u8[>..]&) uses { Tasks } {
+fn Tasks::widen(bytes: u8[:], out: u8[>..]&) uses Tasks {
     out.append(bytes);
 }
 
@@ -65,8 +65,8 @@ fn PoolTasks::total_set_bits(bytes: u8[:]) -> u64 {
 }
 fn PoolTasks::widen(bytes: u8[:], out: u8[>..]&) { out.append(bytes); }
 
-fn run_deterministic() provide { Tasks = DeterministicTasks } {
-    fn scenario() uses { Tasks } {
+fn run_deterministic() provide Tasks = DeterministicTasks {
+    fn scenario() uses Tasks {
         let sum = Tasks::all_add(10, 4);
         let winner = Tasks::first_success(true, 0, 41);
         let code = Tasks::first_error(7, 9);
@@ -80,8 +80,8 @@ fn run_deterministic() provide { Tasks = DeterministicTasks } {
     scenario();
 }
 
-fn run_pool() provide { Tasks = PoolTasks } {
-    fn scenario() uses { Tasks } {
+fn run_pool() provide Tasks = PoolTasks {
+    fn scenario() uses Tasks {
         let sum = Tasks::all_add(10, 4);
         let winner = Tasks::first_success(true, 0, 41);
         let code = Tasks::first_error(7, 9);

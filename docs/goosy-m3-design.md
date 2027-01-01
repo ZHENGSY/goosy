@@ -16,30 +16,30 @@ clause:
 ```goose
 cap Clock;
 
-fn Clock::now() -> u64 uses { Clock } { return 100; }
-fn SystemClock::now() -> u64 uses { Clock } { return 10; }
+fn Clock::now() uses Clock -> u64 { return 100; }
+fn SystemClock::now() uses Clock -> u64 { return 10; }
 fn MockClock::now() -> u64 { return 20; }
 
-fn apply<F>() -> u64 uses { F } { return F(); }
-fn apply_both<F>() -> u64 uses { Clock, F } { return Clock::now() + F(); }
+fn apply<F>() uses F -> u64 { return F(); }
+fn apply_both<F>() uses Clock, F -> u64 { return Clock::now() + F(); }
 
 fn pure_caller() -> u64 { return apply(MockClock::now); }
-fn effectful_caller() -> u64 uses { Clock } { return apply(SystemClock::now); }
+fn effectful_caller() uses Clock -> u64 { return apply(SystemClock::now); }
 ```
 
-`uses { F }` means: the capability set of this function includes the
+`uses F` means: the capability set of this function includes the
 capabilities of whatever function value is bound to the generic parameter
 `F` at each instantiation.
 
-- `apply(MockClock::now)` has effective `uses {}`: a caller with no capability
+- `apply(MockClock::now)` has no effective capability requirement: a caller with no capability
   (such as `pure_caller`) may call it.
-- `apply(SystemClock::now)` has effective `uses { Clock }`: a caller must
+- `apply(SystemClock::now)` has effective `uses Clock`: a caller must
   declare `Clock` or discharge it with `provide`.
-- `uses { Clock, F }` is the union of the static capability and the handle's
+- `uses Clock, F` is the union of the static capability and the handle's
   capabilities; the static `Clock` is still required even for a pure handle.
 - Passing the effect-polymorphic function on to another generic function
-  works through the same expansion (`wrap<F>() uses { F }` calling
-  `twice<G>() uses { G }`).
+  works through the same expansion (`wrap<F>() uses F` calling
+  `twice<G>() uses G`).
 
 The behavior is checked per specialization at compile time. No runtime
 evidence, dictionary, or dispatch table is generated, and generated C does
@@ -69,7 +69,7 @@ not change.
 ## 2. Static composition and named capability bundles
 
 `provide` nests lexically and can bind multiple capabilities
-(`provide { Clock = MockClock, Fs = MockFs }`); an implementation's own
+(`provide Clock = MockClock, Fs = MockFs`); an implementation's own
 operations may themselves declare `uses`, and the provider then must declare
 or provide those as well. This gives compile-time composition without layer
 objects, dependency graphs, or cleanup lifecycle.
@@ -82,8 +82,8 @@ cap Fs;
 cap Io = { Clock, Fs };
 cap Full = { Io, Net };
 
-fn save() uses { Io } { ... }       // expands to Clock and Fs
-fn test() provide { Full = MockFull } { ... }
+fn save() uses Io { ... }       // expands to Clock and Fs
+fn test() provide Full = MockFull { ... }
 ```
 
 - `uses` recursively expands bundles, flattens nested bundles, normalizes

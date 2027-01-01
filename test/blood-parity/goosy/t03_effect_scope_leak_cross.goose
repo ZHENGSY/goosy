@@ -8,19 +8,19 @@
 cap Log;
 cap Emit;
 
-fn Log::log(val: i64) uses { Log } {
+fn Log::log(val: i64) uses Log {
     print("logged:", val);
 }
-fn Emit::emit(val: i64) uses { Emit } {}
+fn Emit::emit(val: i64) uses Emit {}
 
 fn MockLog::log(val: i64) {
     print("logged:", val);
 }
-fn MockEmit::emit(val: i64) uses { Log } {
+fn MockEmit::emit(val: i64) uses Log {
     Log::log(val);
     print("emitted:", val);
 }
 
-fn main() provide { Emit = MockEmit, Log = MockLog } {
+fn main() provide Emit = MockEmit, Log = MockLog {
     Emit::emit(42);
 }

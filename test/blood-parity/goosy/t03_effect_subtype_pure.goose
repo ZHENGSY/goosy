@@ -4,7 +4,7 @@
 // EXPECT: 99
 cap IO;
 
-fn IO::print_val(x: i64) uses { IO } {
+fn IO::print_val(x: i64) uses IO {
     print(x);
 }
 fn StdIO::print_val(x: i64) {
@@ -12,16 +12,16 @@ fn StdIO::print_val(x: i64) {
 }
 
 fn pure_producer() -> i64 { return 42; }
-fn effectful_producer() -> i64 uses { IO } {
+fn effectful_producer() uses IO -> i64 {
     IO::print_val(99);
     return 42;
 }
 
-fn apply_io<F>() -> i64 uses { IO } {
+fn apply_io<F>() uses IO -> i64 {
     return F();
 }
 
-fn main() provide { IO = StdIO } {
+fn main() provide IO = StdIO {
     let a: i64 = apply_io(effectful_producer);
     let b: i64 = apply_io(pure_producer);
     assert(a == 42);

@@ -5,11 +5,11 @@
 cap Clock;
 cap Fs;
 
-fn Clock::now() -> u64 uses { Clock } {
+fn Clock::now() uses Clock -> u64 {
     return 100;
 }
 
-fn Fs::write(v: u64) -> u64 uses { Fs } {
+fn Fs::write(v: u64) uses Fs -> u64 {
     return v + 1;
 }
 
@@ -21,30 +21,30 @@ fn MockFs::write(v: u64) -> u64 {
     return v + 2;
 }
 
-fn stamp() -> u64 uses { Clock } {
+fn stamp() uses Clock -> u64 {
     return Clock::now();
 }
 
-fn save(v: u64) -> u64 uses { Fs, Clock } {
+fn save(v: u64) uses Fs, Clock -> u64 {
     return Fs::write(v) + Clock::now();
 }
 
-fn pure_save(v: u64) -> u64 provide { Clock = MockClock, Fs = MockFs } {
+fn pure_save(v: u64) provide Clock = MockClock, Fs = MockFs -> u64 {
     return Fs::write(v) + Clock::now();
 }
 
-fn pure_clock() -> u64 provide { Clock = MockClock } {
+fn pure_clock() provide Clock = MockClock -> u64 {
     return Clock::now();
 }
 
-fn nested_provider() -> u64 provide { Clock = MockClock } {
-    fn inner() -> u64 uses { Clock } {
+fn nested_provider() provide Clock = MockClock -> u64 {
+    fn inner() uses Clock -> u64 {
         return Clock::now();
     }
     return inner();
 }
 
-fn main() uses { Clock, Fs } {
+fn main() uses Clock, Fs {
     print(stamp(), " ", save(5), " ", pure_save(10), " ", pure_clock(),
           " ", nested_provider());
 }

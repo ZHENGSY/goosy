@@ -5,8 +5,8 @@
 // one is expected.
 cap IO;
 
-fn IO::print_val(x: i64) uses { IO } {}
-fn effectful_producer() -> i64 uses { IO } {
+fn IO::print_val(x: i64) uses IO {}
+fn effectful_producer() uses IO -> i64 {
     IO::print_val(99);
     return 42;
 }

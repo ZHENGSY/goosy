@@ -102,7 +102,7 @@ module.exports = grammar({
   // `return`, `from` is the keyword only where a name follows it, as the
   // compiler decides, which a regular token cannot look ahead for: there the
   // scanner reads it as one of these two.
-  externals: $ => [$.block_comment, $._return_from, $._from_name, $._provide_kw],
+  externals: $ => [$.block_comment, $._return_from, $._from_name, $._provide_kw, $._provide_header_kw],
 
   supertypes: $ => [$._expression, $._type],
 
@@ -259,12 +259,13 @@ module.exports = grammar({
 
     // `uses { Clock, Fs }`: the capabilities a function or function type may
     // use. Generic parameters (`uses { F }`) are ordinary names here.
-    uses_clause: $ => seq('uses', '{', commaSep($._qualified_name), '}'),
+    uses_clause: $ => prec.right(seq('uses', sep1($._qualified_name, ','))),
 
-    // `provide { Clock = MockClock, Fs = MockFs }`: static lexical bindings
-    // from a capability to an implementation namespace. `provide` is an
-    // external token so a variable named `provide` still parses as a name.
-    provide_clause: $ => seq(alias($._provide_kw, 'provide'), $.provide_bindings),
+    // `provide Clock = MockClock, Fs = MockFs` on a function header: static
+    // lexical bindings from a capability to an implementation namespace.
+    // `provide` is an external token so a variable named `provide` still
+    // parses as a name. Local blocks keep braces around the bindings.
+    provide_clause: $ => seq(alias($._provide_header_kw, 'provide'), sep1($.provide_binding, ',')),
 
     provide_bindings: $ => seq('{', commaSep($.provide_binding), '}'),
 
@@ -292,14 +293,11 @@ module.exports = grammar({
       field('name', $._qualified_name),
       optional(field('type_parameters', $.type_parameters)),
       field('parameters', $.parameters),
-      optional(seq('->', sep1($._result, ','))),
-      // A coroutine's: what it yields, and what a resume passes it.
-      optional(seq('yield', field('yields', $._type))),
-      optional(seq('resume', field('resumes', $._type))),
-      // Goosy: static capability requirements and lexical provisions, after
-      // the result list (and coroutine clauses) and before requires/ensures.
       repeat(choice(
         field('uses', $.uses_clause),
+        seq('->', sep1($._result, ',')),
+        seq('yield', field('yields', $._type)),
+        seq('resume', field('resumes', $._type)),
         field('provides', $.provide_clause),
       )),
       // What every call must establish, and what every return of it does. The
@@ -430,12 +428,12 @@ module.exports = grammar({
         '(',
         commaSep($._type),
         ')',
+        // `F: fn() uses Clock -> u64`: a capability-bounded function type.
+        optional(field('uses', $.uses_clause)),
         optional(seq('->', choice(
           field('result', $._type),
           seq('(', commaSep(field('result', $._type)), ')'),
         ))),
-        // `F: fn() -> u64 uses { Clock }`: a capability-bounded function type.
-        optional(field('uses', $.uses_clause)),
       )),
     )),
 

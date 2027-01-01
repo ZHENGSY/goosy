@@ -11,8 +11,8 @@ cap Network {
     fn write(data: u8[:]) -> bool;
     fn pair() -> (u64, bool);
 }
-fn Clock::now() -> u64 uses { Clock } { return 100; }
-fn pure() -> u64 provide { Clock = MockClock, Fs = MockFs } {
+fn Clock::now() uses Clock -> u64 { return 100; }
+fn pure() provide Clock = MockClock, Fs = MockFs -> u64 {
     return Clock::now();
 }
 
@@ -61,9 +61,9 @@ fn pure() -> u64 provide { Clock = MockClock, Fs = MockFs } {
       (identifier)
       (identifier))
     (parameters)
-    (primitive_type)
     (uses_clause
       (identifier))
+    (primitive_type)
     (block
       (expression_statement
         (return_expression
@@ -71,15 +71,14 @@ fn pure() -> u64 provide { Clock = MockClock, Fs = MockFs } {
   (function_declaration
     (identifier)
     (parameters)
-    (primitive_type)
     (provide_clause
-      (provide_bindings
-        (provide_binding
-          (identifier)
-          (identifier))
-        (provide_binding
-          (identifier)
-          (identifier))))
+      (provide_binding
+        (identifier)
+        (identifier))
+      (provide_binding
+        (identifier)
+        (identifier)))
+    (primitive_type)
     (block
       (expression_statement
         (return_expression
@@ -137,7 +136,7 @@ type Flag = bool where self;
 Goosy local provide and contextual names
 ========================================
 
-fn main() uses { Clock } {
+fn main() uses Clock {
     let cap = 1;
     let uses = 2;
     var provide = 3;
@@ -192,8 +191,8 @@ fn main() uses { Clock } {
 Goosy function type uses and contextual bounds
 ========================================
 
-fn apply<F: fn() -> u64 uses { Clock }>() -> u64 uses { F } { return F(); }
-fn read(f: fn() uses { Clock }) -> u64 { return f(); }
+fn apply<F: fn() uses Clock -> u64>() uses F -> u64 { return F(); }
+fn read(f: fn() uses Clock) -> u64 { return f(); }
 
 ---
 
@@ -204,13 +203,13 @@ fn read(f: fn() uses { Clock }) -> u64 { return f(); }
       (type_parameter
         (identifier)
         (function_type
-          (primitive_type)
           (uses_clause
-            (identifier)))))
+            (identifier))
+          (primitive_type))))
     (parameters)
-    (primitive_type)
     (uses_clause
       (identifier))
+    (primitive_type)
     (block
       (expression_statement
         (return_expression
@@ -237,9 +236,9 @@ fn read(f: fn() uses { Clock }) -> u64 { return f(); }
 Namespaced capability providers use chained qualified names
 ================================================================================
 
-fn app::Clock::now() -> u64 uses { app::Clock } { return 10; }
+fn app::Clock::now() uses app::Clock -> u64 { return 10; }
 
-fn ::main() uses { app::Clock } {
+fn ::main() uses app::Clock {
     provide { app::Clock = app::MockClock } { return 0; }
 }
 
@@ -252,11 +251,11 @@ fn ::main() uses { app::Clock } {
       name: (identifier)
       middle: (identifier))
     parameters: (parameters)
-    result: (primitive_type)
     uses: (uses_clause
       (scoped_identifier
         namespace: (identifier)
         name: (identifier)))
+    result: (primitive_type)
     body: (block
       (expression_statement
         (return_expression

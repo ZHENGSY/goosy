@@ -101,9 +101,9 @@ wording differs.
 
 | Blood feature | Goosy adaptation |
 |---|---|
-| `effect E { op ... }` | `cap E;` plus `fn E::op(...) uses { E }` declarations |
-| `fn f() / {E}` | `fn f() uses { E }` |
-| `with Handler { state: ... } handle { ... }` | `provide { E = MockNamespace }` in a lexical scope |
+| `effect E { op ... }` | `cap E;` plus `fn E::op(...) uses E` declarations |
+| `fn f() / {E}` | `fn f() uses E` |
+| `with Handler { state: ... } handle { ... }` | `provide E = MockNamespace` in a function header or local `provide { E = MockNamespace } { ... }` scope |
 | Mutable handler state | Static variable in the mock namespace implementation (ordinary data, reset by the provider wrapper) |
 | Handler `return(x) { expr }` transformation | Arithmetic performed explicitly in the provider wrapper after the effectful helper returns |
 | `resume(value)` / `perform E.op(...)` | Ordinary qualified call redirected statically by `provide`; operation returns a normal value |

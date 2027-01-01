@@ -3,8 +3,8 @@
 // Effectful function value passed to a generic callee with no capability contract.
 cap IO;
 
-fn IO::print_val(x: i64) uses { IO } {}
-fn effectful_producer() -> i64 uses { IO } {
+fn IO::print_val(x: i64) uses IO {}
+fn effectful_producer() uses IO -> i64 {
     IO::print_val(1);
     return 42;
 }

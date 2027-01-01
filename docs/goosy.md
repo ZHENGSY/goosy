@@ -36,7 +36,7 @@ The features are implemented in the order described by the Goosy design note:
 |---|---|---|
 | P0 | Capability declarations and `uses` contracts | Implemented |
 | P1 | Scalar refinement types (`where`) | Implemented (compile-time constants only) |
-| P2 | Capability provision (`provide { Cap = Impl }`) | Implemented (lexical static redirection) |
+| P2 | Capability provision (`provide Cap = Impl`) | Implemented (lexical static redirection) |
 | P3 | Effect polymorphism | Pragmatic explicit capability handles documented below; full effect-set polymorphism deferred |
 
 All new syntax words (`cap`, `uses`, `provide`, `where`) are **contextual**:
@@ -52,14 +52,14 @@ multiple dispatch. Goosy borrows the static-contract ideas while deliberately
 omitting the runtime machinery:
 
 - Blood's `/ {Effect}` function annotations and "inferred effects must be a
-  subset of declared effects" rule correspond to Goosy's `uses { ... }` clause
+  subset of declared effects" rule correspond to Goosy's `uses ...` clause
   and call-site capability check.
 - Blood's directional effect subtyping (`pure <: effectful`, not the reverse)
   is preserved for Goosy function values: a pure function is accepted where a
   capability-using callee expects a handle, but an effectful function passed to
   a callee lacking the capability is rejected at instantiation.
 - Blood's `with Handler handle { ... }` discharges effects dynamically through
-  handler frames and continuations. Goosy instead provides `provide { Cap = Impl }`
+  handler frames and continuations. Goosy instead provides `provide Cap = Impl`
   as a lexical, compile-time discharge and redirection: no handler frame,
   continuation capture, evidence table, or runtime dispatch is generated.
 - Goosy does not implement `perform`/`resume`, aborting handlers, handler state
@@ -94,16 +94,15 @@ cap Clock;
 cap Fs;
 ```
 
-A function declares the capabilities its body may use with `uses { ... }`,
-placed after its parameter/result list (and after any coroutine `yield` /
-`resume` types) and before `requires` / `ensures`:
+A function declares the capabilities its body may use with `uses Cap, ...`,
+placed after its parameter list and before its result type (`->`):
 
 ```goose
-fn Clock::now() -> u64 uses { Clock } {
+fn Clock::now() uses Clock -> u64 {
     return 100;
 }
 
-fn stamp() -> u64 uses { Clock } {
+fn stamp() uses Clock -> u64 {
     return Clock::now();
 }
 ```
@@ -135,10 +134,10 @@ provides the capability.
 The check applies to direct named calls, overload/tag-dispatch arms, and
 generic function values once they are instantiated (for example, passing
 `SystemClock::now` to a generic parameter and calling it inside a function
-that lacks `uses { Clock }` is rejected at the instantiation). Builtins have
+that lacks `uses Clock` is rejected at the instantiation). Builtins have
 no capability requirements.
 
-`uses { ... }` has no runtime representation and does not change a
+`uses ...` has no runtime representation and does not change a
 function's calling convention or generated code.
 
 ### Capability contract refinement
@@ -152,7 +151,7 @@ cap Network {
     fn connect(port: Port) -> Port;
 }
 
-fn Network::connect(p: Port) -> Port uses { Network } { return p; }
+fn Network::connect(p: Port) uses Network -> Port { return p; }
 fn MockNetwork::connect(p: Port) -> Port { return p; }
 ```
 
@@ -196,9 +195,9 @@ cap Fs {
 ```
 
 - Default implementations still live in the capability namespace:
-  `fn Clock::now() -> u64 uses { Clock } { ... }`. A matching default must
+  `fn Clock::now() uses Clock -> u64 { ... }`. A matching default must
   satisfy one declared operation signature.
-- `provide { Clock = MockClock }` checks `MockClock` against the declared
+- `provide Clock = MockClock` checks `MockClock` against the declared
   operations, even for uncalled operations. Parameter names in the interface
   are optional documentation; multiple returns use `-> (A, B)`; overloads of
   one operation name are one parametric operation.
@@ -219,14 +218,14 @@ cap Fs;
 cap Io = { Clock, Fs };
 cap Full = { Io, Net };       // nested capability bundles and a plain cap
 
-fn save() uses { Io } { ... } // expands to Clock and Fs
+fn save() uses Io { ... } // expands to Clock and Fs
 ```
 
 - Capability bundles normalize to a flat, duplicate-free capability set:
   nested bundles expand in place, duplicate members are removed, unknown
   capabilities and cycles are rejected at resolution.
 - A bundle can also be provided as one binding:
-  `provide { Full = MockFull }` expands to `Clock = MockFull`,
+  `provide Full = MockFull` expands to `Clock = MockFull`,
   `Fs = MockFull`, and `Net = MockFull`, checking that `MockFull` exposes a
   compatible overload for every member capability's operations.
 - An empty capability bundle (`cap Pure = {};`) is useful in `uses` but has no
@@ -363,7 +362,7 @@ namespaces with `provide`:
 ```goose
 cap Clock;
 
-fn Clock::now() -> u64 uses { Clock } {
+fn Clock::now() uses Clock -> u64 {
     return 100;
 }
 
@@ -371,7 +370,7 @@ fn MockClock::now() -> u64 {
     return 7;
 }
 
-fn pure_clock() -> u64 provide { Clock = MockClock } {
+fn pure_clock() provide Clock = MockClock -> u64 {
     return Clock::now();       // statically resolves to MockClock::now()
 }
 
@@ -380,9 +379,10 @@ fn main() {
 }
 ```
 
-The clause is placed after `uses` (if present) and before `requires` /
-`ensures`. Multiple bindings are comma-separated:
-`provide { Clock = MockClock, Fs = MockFs }`.
+The clause is placed after the parameter list and before `uses` and the
+result type. Multiple bindings are comma-separated:
+`provide Clock = MockClock, Fs = MockFs`. The local block form below keeps
+its braces because they delimit its scope.
 
 A local statement form creates a nested lexical scope:
 
@@ -482,21 +482,21 @@ instantiation.
 ```goose
 cap Clock;
 
-fn Clock::now() -> u64 uses { Clock } { return 100; }
-fn SystemClock::now() -> u64 uses { Clock } { return 10; }
+fn Clock::now() uses Clock -> u64 { return 100; }
+fn SystemClock::now() uses Clock -> u64 { return 10; }
 fn MockClock::now() -> u64 { return 20; }
 
-fn apply<F>() -> u64 uses { F } { return F(); }
-fn either<F>() -> u64 uses { Clock, F } { return Clock::now() + F(); }
+fn apply<F>() uses F -> u64 { return F(); }
+fn either<F>() uses Clock, F -> u64 { return Clock::now() + F(); }
 
-fn pure_caller() -> u64 { return apply(MockClock::now); }          // uses {}
-fn effectful_caller() -> u64 uses { Clock } {
-    return apply(SystemClock::now);                               // uses { Clock }
+fn pure_caller() -> u64 { return apply(MockClock::now); }          // no capability requirement
+fn effectful_caller() uses Clock -> u64 {
+    return apply(SystemClock::now);                               // uses Clock
 }
 ```
 
-- `uses { F }` expands to `F`'s bound function's capabilities per call.
-- `uses { Clock, F }` is the union with explicitly declared capabilities, so
+- `uses F` expands to `F`'s bound function's capabilities per call.
+- `uses Clock, F` is the union with explicitly declared capabilities, so
   `Clock` is still required for a pure handle.
 - `provide` can discharge the effective capabilities of an effectful
   instantiation at the call site.
@@ -513,12 +513,12 @@ The explicit-handle pattern remains useful: an ordinary Goose generic
 ```goose
 cap Clock;
 
-fn SystemClock::now() -> u64 uses { Clock } { return 10; }
+fn SystemClock::now() uses Clock -> u64 { return 10; }
 fn MockClock::now() -> u64 { return 20; }
 
 // The handle is an explicit compile-time parameter. The `uses` clause is a
 // conservative annotation: it covers any capability the callee may use.
-fn read_with<Read>() -> u64 uses { Clock } {
+fn read_with<Read>() uses Clock -> u64 {
     return Read();
 }
 
@@ -527,7 +527,7 @@ fn read_without<Read>() -> u64 {
     return Read();
 }
 
-fn main() uses { Clock } {
+fn main() uses Clock {
     print(read_with(SystemClock::now), " ",
           read_with(MockClock::now), " ",
           read_without(MockClock::now), "\n");
@@ -543,7 +543,7 @@ Properties of this pattern:
   instantiated. For example, `read_without(SystemClock::now)` fails because
   the instantiated body calls `SystemClock::now` without `Clock`.
 - The callee's `uses` annotation is not inferred per handle. `read_with`
-  must declare `uses { Clock }` even when called with `MockClock::now`, so
+  must declare `uses Clock` even when called with `MockClock::now`, so
   capability bundles are approximated by the programmer for now.
 - A `provide` scope can discharge the callee's declared `uses` requirement
   at the call site.
@@ -553,7 +553,7 @@ M5 capability status at a glance:
 | Concept | Current status |
 |---|---|
 | Ordinary function declaration `uses` | Implemented |
-| Generic function-value `uses { F }` propagation | Implemented |
+| Generic function-value `uses F` propagation | Implemented |
 | Generic function parameter capability upper bound | Implemented |
 | Block function-value capability propagation | Implemented |
 | Storable function type carrying `uses` | Not part of this model |
@@ -563,13 +563,13 @@ M5 capability status at a glance:
 Generic function bounds may also carry a capability upper bound:
 
 ```goose
-fn apply<F: fn() -> u64 uses { Clock }>() -> u64 uses { F } {
+fn apply<F: fn() uses Clock -> u64>() uses F -> u64 {
     return F();
 }
 ```
 
 At instantiation, the actual function value's effective capabilities must be
-a subset of the bound; exceeding it is an error. `uses { F }` still carries
+a subset of the bound; exceeding it is an error. `uses F` still carries
 the actual capabilities to the caller, so pure handles need no capability and
 effectful handles require their capabilities. Because Goose function values
 are compile-time entities and cannot be stored or returned, `fn` bounds shape
@@ -592,7 +592,7 @@ research synthesis and M6–M10 plan.
   fixture.
 - `test/typing/goosy_explicit_handles.goose` — P3 explicit handle fixture.
 - `test/typing/goosy_effect_polymorphism.goose` — M3 effect-polymorphic
-  generic handles (`uses { F }`) fixture.
+  generic handles (`uses F`) fixture.
 - `test/typing/goosy_effect_sets.goose` — M3 named capability bundles,
   nested expansion, and bundle provision.
 - `test/typing/goosy_capability_interfaces.goose` — M4 capability interfaces,
@@ -635,8 +635,9 @@ research synthesis and M6–M10 plan.
   — IR/DSL hosting plan and Variant/Pattern Matching assessment.
 - `test/typing/goosy_capability_alias.goose` — capability alias via ordinary
   forwarding interface.
-- `packages/capkit/` — ordinary Goose package for library-level capability
-  tracing, Fs/Env/Stdio mocks and deterministic clock.
+- `packages/capkit/` — blessed (default) Goose package for library-level
+  capability tracing, Fs/Env/Stdio mocks and deterministic clock, imported as
+  `import capkit;`.
 - `tools/capaudit.py` — external claims-JSON capability surface snapshot/diff
   library and CLI (audit baseline prototype).
 - `test/errors_tc/goosy_*.goose` — typecheck-phase capability, provision, and

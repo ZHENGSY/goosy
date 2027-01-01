@@ -10,30 +10,30 @@ cap Io = { Clock, Fs };
 cap Ext;
 cap Full = { Io, Ext };
 
-fn Clock::now() -> u64 uses { Clock } { return 100; }
-fn Fs::read(v: u64) -> u64 uses { Fs } { return v + 1; }
-fn Fs::write(v: u64) -> u64 uses { Fs } { return v + 2; }
+fn Clock::now() uses Clock -> u64 { return 100; }
+fn Fs::read(v: u64) uses Fs -> u64 { return v + 1; }
+fn Fs::write(v: u64) uses Fs -> u64 { return v + 2; }
 
 cap ReadOnlyFs {
     fn read(v: u64) -> u64;
 }
 
-fn ReadOnlyFs::read(v: u64) -> u64 uses { Fs } { return Fs::read(v); }
+fn ReadOnlyFs::read(v: u64) uses Fs -> u64 { return Fs::read(v); }
 fn MemReadOnlyFs::read(v: u64) -> u64 { return v + 10; }
 
 struct Reader { fd: u64 }
 
-fn twice(r: Reader) -> u64 uses { Fs } {
+fn twice(r: Reader) uses Fs -> u64 {
     return Fs::read(r.fd) + Fs::read(r.fd);
 }
 
-fn save(v: u64) -> u64 uses { Io } { return Fs::write(v) + Clock::now(); }
-fn wider() -> u64 uses { Full } { return save(1); }
+fn save(v: u64) uses Io -> u64 { return Fs::write(v) + Clock::now(); }
+fn wider() uses Full -> u64 { return save(1); }
 // The default ReadOnlyFs implementation forwards to Fs, so its capability
 // dependency stays visible in `uses` (no hidden runtime adapter layer).
-fn use_ro(v: u64) -> u64 uses { ReadOnlyFs, Fs } { return ReadOnlyFs::read(v); }
+fn use_ro(v: u64) uses ReadOnlyFs, Fs -> u64 { return ReadOnlyFs::read(v); }
 
-fn main() uses { Full, ReadOnlyFs } {
+fn main() uses Full, ReadOnlyFs {
     let real = use_ro(5);
     var mock: u64 = 0;
     provide { ReadOnlyFs = MemReadOnlyFs } {

@@ -2,15 +2,15 @@
 // calling a capability both follow the same static rules.
 cap Clock;
 
-fn Clock::now() -> u64 uses { Clock } { return 10; }
+fn Clock::now() uses Clock -> u64 { return 10; }
 trusted fn release(b: linear u8[:]) {}
 
-fn consume(h: linear u8[:]) -> u64 uses { Clock } {
+fn consume(h: linear u8[:]) uses Clock -> u64 {
     release(h);
     return Clock::now();
 }
 
-fn main() uses { Clock } {
+fn main() uses Clock {
     let h: linear u8[:] = [];
     print(consume(h), "\n");
 }

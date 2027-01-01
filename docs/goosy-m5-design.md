@@ -18,10 +18,10 @@ generic function bounds:
 ```goose
 cap Clock;
 
-fn Clock::now() -> u64 uses { Clock } { return 100; }
+fn Clock::now() uses Clock -> u64 { return 100; }
 fn MockClock::now() -> u64 { return 7; }
 
-fn apply<F: fn() -> u64 uses { Clock }>() -> u64 uses { F } {
+fn apply<F: fn() uses Clock -> u64>() uses F -> u64 {
     return F();
 }
 
@@ -30,25 +30,25 @@ fn pure() -> u64 { return apply(MockClock::now); }
 
 ### Semantics
 
-- `F: fn(...) -> R uses { Clock }` is a **capability upper bound** on the
+- `F: fn(...) uses Clock -> R` is a **capability upper bound** on the
   function value bound to `F`.
 - At instantiation, `GoosyCheckGenericFnBounds` collects the effective
   capabilities of the actual function value (handling overload sets and
-  `uses { F }` expansion) and requires them to be a subset of the bound.
+  `uses F` expansion) and requires them to be a subset of the bound.
   Exceeding it reports:
-  `function value passed to F uses capability Fs, which exceeds its bound uses { Clock }`.
-- `uses { F }` in the function's own `uses` remains the effect-polymorphic
+  `function value passed to F uses capability Fs, which exceeds its bound uses Clock`.
+- `uses F` in the function's own `uses` remains the effect-polymorphic
   carrier: a pure caller can instantiate `apply` with a pure handle and need
   no capability; an effectful handle requires its capabilities at the call
   site. A contextual bound alone does not implicitly add capabilities to the
-  caller; `uses { F }` or explicit `uses { ... }` is still required.
+  caller; `uses F` or explicit `uses ...` is still required.
 - `fn(...)` parameter/result signatures remain shape documentation in Goose;
   this slice adds enforcement of the `uses` portion of the bound.
 - Bound capability names resolve in the declaring function's namespace,
   support capability bundles (`cap Io = { Clock, Fs }`), and reject unknown or
   duplicate capabilities with the same diagnostics as `uses`.
 - Type equality includes the bound's resolved capability list, and dump /
-  roundtrip / format preserve `uses { ... }` inside the bound.
+  roundtrip / format preserve `uses ...` inside the bound.
 
 This is the Goosy-compatible slice of Scala-style contextual function types:
 capability requirements are checked at function-value boundaries without
@@ -65,7 +65,7 @@ cap Network {
     fn connect(port: Port) -> Port;
 }
 
-fn Network::connect(p: Port) -> Port uses { Network } { return p; }
+fn Network::connect(p: Port) uses Network -> Port { return p; }
 fn MockNetwork::connect(p: Port) -> Port { return p; }
 ```
 
@@ -93,7 +93,7 @@ The refined type alias is part of the interface contract:
   part of M5 without a full typeclass dictionary or proof engine.
 - Validation of trailing-block callbacks found and fixed a concrete gap:
   block function values now contribute their direct capability calls to
-  `uses { F }` expansion and contextual-bound checking, and blocks inside
+  `uses F` expansion and contextual-bound checking, and blocks inside
   local `provide` redirect correctly.
 - Following the contracted roadmap, candidate work is admission-gated:
   graph/provenance, projection/forwarding, inference, capability algebra, and
@@ -116,7 +116,7 @@ New fixtures:
 - `test/errors_tc/goosy_cap_refined_call.goose` — refined operation argument
   rejected at the call site.
 - `test/typing/goosy_contextual_block_values.goose` — trailing-block
-  callbacks under `uses { F }`, contextual bounds, and local `provide`.
+  callbacks under `uses F`, contextual bounds, and local `provide`.
 - `test/errors_tc/goosy_context_block_missing_use.goose` and
   `goosy_context_block_bound_exceeded.goose` — block callback capability
   rejection.

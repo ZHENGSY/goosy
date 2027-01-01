@@ -5,8 +5,8 @@ cap Network {
     fn connect(port: Port) -> Port;
 }
 
-fn Network::connect(p: Port) -> Port uses { Network } { return p; }
+fn Network::connect(p: Port) uses Network -> Port { return p; }
 
-fn main() uses { Network } {
+fn main() uses Network {
     print(Network::connect(0), "\n");
 }

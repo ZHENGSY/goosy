@@ -5,13 +5,13 @@ cap State;
 
 var state_value: i64 = 0;
 
-fn State::get() -> i64 uses { State } { return 0; }
-fn State::put(v: i64) uses { State } {}
+fn State::get() uses State -> i64 { return 0; }
+fn State::put(v: i64) uses State {}
 fn LocalState::get() -> i64 { return state_value; }
 fn LocalState::put(v: i64) { state_value = v; }
 
-fn counted() -> i64 provide { State = LocalState } {
-    fn increment() uses { State } {
+fn counted() provide State = LocalState -> i64 {
+    fn increment() uses State {
         let current: i64 = State::get();
         State::put(current + 1);
     }

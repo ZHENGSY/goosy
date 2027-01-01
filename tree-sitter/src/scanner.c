@@ -2,10 +2,11 @@
 // unterminated one runs to the end of the file, as it reads while being typed.
 // Also `from` right after `return`: the keyword of `return from f` where a
 // name follows it, else a variable's name, as the compiler's parser decides
-// (AtReturnFrom). And Goosy's contextual `provide`: the keyword only when a
-// `{` follows (a function's provide clause or a local provide block), so a
-// variable or function named `provide` remains an identifier, as the
-// compiler's AtProvide decides.
+// (AtReturnFrom). And Goosy's contextual `provide`: the keyword of a local
+// provide block only when a `{` follows, and the keyword of a function header
+// provide clause only when a capability binding name follows, so a variable
+// or function named `provide` remains an identifier, as the compiler's
+// AtProvide / AtProvideHeader decide.
 
 #include "tree_sitter/parser.h"
 
@@ -16,6 +17,7 @@ enum TokenType {
     RETURN_FROM,
     FROM_NAME,
     PROVIDE_KW,
+    PROVIDE_HEADER_KW,
 };
 
 void* tree_sitter_goosy_external_scanner_create(void) { return NULL; }
@@ -122,10 +124,16 @@ static bool scan_provide(TSLexer* lexer, const bool* valid_symbols) {
         }
         break;
     }
-    if (lexer->lookahead != '{')
-        return false;
-    lexer->result_symbol = PROVIDE_KW;
-    return valid_symbols[PROVIDE_KW];
+    if (lexer->lookahead == '{') {
+        lexer->result_symbol = PROVIDE_KW;
+        return valid_symbols[PROVIDE_KW];
+    }
+    if (valid_symbols[PROVIDE_HEADER_KW] &&
+        (is_ident_start(lexer->lookahead) || lexer->lookahead == ':')) {
+        lexer->result_symbol = PROVIDE_HEADER_KW;
+        return true;
+    }
+    return false;
 }
 
 static bool scan_block_comment(TSLexer* lexer) {
@@ -164,7 +172,8 @@ bool tree_sitter_goosy_external_scanner_scan(void* payload, TSLexer* lexer, cons
     (void)payload;
     // RETURN_FROM is valid right after `return` only; elsewhere `from` is
     // left to the grammar's own tokens.
-    if (!valid_symbols[BLOCK_COMMENT] && !valid_symbols[RETURN_FROM] && !valid_symbols[PROVIDE_KW])
+    if (!valid_symbols[BLOCK_COMMENT] && !valid_symbols[RETURN_FROM] && !valid_symbols[PROVIDE_KW] &&
+        !valid_symbols[PROVIDE_HEADER_KW])
         return false;
 
     while (iswspace(lexer->lookahead) || lexer->lookahead == 0xFEFF)
@@ -172,7 +181,7 @@ bool tree_sitter_goosy_external_scanner_scan(void* payload, TSLexer* lexer, cons
 
     if (lexer->lookahead == 'f')
         return valid_symbols[RETURN_FROM] && scan_from(lexer, valid_symbols);
-    if (lexer->lookahead == 'p' && valid_symbols[PROVIDE_KW])
+    if (lexer->lookahead == 'p' && (valid_symbols[PROVIDE_KW] || valid_symbols[PROVIDE_HEADER_KW]))
         return scan_provide(lexer, valid_symbols);
     return valid_symbols[BLOCK_COMMENT] && scan_block_comment(lexer);
 }

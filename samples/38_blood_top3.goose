@@ -9,15 +9,15 @@ cap Env;
 cap Fs;
 cap Stdio;
 
-fn Env::get(name: u8[:], out: u8[>..]&) -> bool uses { Env } {
+fn Env::get(name: u8[:], out: u8[>..]&) uses Env -> bool {
     return false;
 }
 
-fn Fs::read_text(path: u8[:], out: u8[>..]&) -> bool uses { Fs } {
+fn Fs::read_text(path: u8[:], out: u8[>..]&) uses Fs -> bool {
     return false;
 }
 
-fn Stdio::write_out(text: u8[:]) uses { Stdio } {
+fn Stdio::write_out(text: u8[:]) uses Stdio {
     print(text);
 }
 
@@ -109,7 +109,7 @@ fn top3(text: u8[:], out: u8[>..]&) -> bool {
     return true;
 }
 
-fn mock_main(enabled: bool) -> i64 provide { Env = TestEnv, Fs = MemFs, Stdio = Capture } {
+fn mock_main(enabled: bool) provide Env = TestEnv, Fs = MemFs, Stdio = Capture -> i64 {
     TestEnv::reset();
     MemFs::reset();
     CAPTURE.clear();
@@ -118,7 +118,7 @@ fn mock_main(enabled: bool) -> i64 provide { Env = TestEnv, Fs = MemFs, Stdio = 
         MemFs::write_text("/scores.csv", "ann,5\nbob,9\n");
     }
 
-    fn run_program() -> i64 uses { Env, Fs, Stdio } {
+    fn run_program() uses Env, Fs, Stdio -> i64 {
         var path: u8[>..] = [];
         if !Env::get("SCORES", path) { path.append("scores.csv"); }
         var text: u8[>..] = [];

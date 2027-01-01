@@ -25,9 +25,9 @@ for their jobs.
 
 | Need | Goose | Goosy |
 |---|---|---|
-| State in a signature that a function may use a clock or filesystem | Convention, naming, or review; no compiler-enforced authority declaration | `fn f() uses { Clock, Fs }`; callers must declare or `provide` the capability |
+| State in a signature that a function may use a clock or filesystem | Convention, naming, or review; no compiler-enforced authority declaration | `fn f() uses Clock, Fs`; callers must declare or `provide` the capability |
 | Prove a helper does not reach an external authority | Not expressible as a checked property | A missing `uses` entry is a typecheck error |
-| Swap an implementation for a scope without runtime dispatch | Pass functions/structs through every layer, or use a global switch | `fn f() provide { Clock = FixedClock }` redirects `Clock::op` lexically at compile time |
+| Swap an implementation for a scope without runtime dispatch | Pass functions/structs through every layer, or use a global switch | `fn f() provide Clock = FixedClock` redirects `Clock::op` lexically at compile time |
 | Reject an effectful function value passed to a pure higher-order function | No capability information on function values | Checked when the generic callee is instantiated |
 | Give a scalar domain concept a reusable name and invariant | Per-function `requires` / `ensures`, assertions, or helper functions | `type Month = u8 where self >= 1 && self <= 12;`, checked at all constant fit sites |
 | Narrow an existing domain type | Repeat the condition at each use site | `type SmallMonth = Month where self <= 6;` |
@@ -52,19 +52,19 @@ Goosy makes the authority part of the function contract:
 cap Clock;
 cap Fs;
 
-fn Clock::now() -> u64 uses { Clock } { return 100; }
-fn Fs::write(v: u64) -> u64 uses { Fs } { return v + 1; }
+fn Clock::now() uses Clock -> u64 { return 100; }
+fn Fs::write(v: u64) uses Fs -> u64 { return v + 1; }
 
 // Pure by construction: calling Clock::now or Fs::write here is rejected.
 fn elapsed(start: u64, end: u64) -> u64 {
     return end - start;
 }
 
-fn stamp() -> u64 uses { Clock } {
+fn stamp() uses Clock -> u64 {
     return Clock::now();
 }
 
-fn save(v: u64) -> u64 uses { Fs, Clock } {
+fn save(v: u64) uses Fs, Clock -> u64 {
     return Fs::write(v) + Clock::now();
 }
 ```
@@ -83,9 +83,9 @@ What this enables that Goose cannot express directly:
   written with no `uses` clause and a reviewer knows the compiler rejected
   any clock, filesystem, network, or other capability call in its body.
 - **Refactor alarms.** Adding `Clock::now()` deep inside a helper forces
-  every caller up the chain to declare `uses { Clock }` or discharge it with
+  every caller up the chain to declare `uses Clock` or discharge it with
   `provide`. In Goose the same edit would compile silently.
-- **Capability shape, not just "effectful".** `uses { Fs }` does not satisfy
+- **Capability shape, not just "effectful".** `uses Fs` does not satisfy
   a call that requires `Clock`; capabilities are matched by name.
 - **Effect checking at generic instantiation.** A capability-using function
   value passed to a generic parameter is checked when the callee is
@@ -109,25 +109,25 @@ a function body, including nested functions declared inside it:
 cap Clock;
 cap Fs;
 
-fn Clock::now() -> u64 uses { Clock } { return 100; }
-fn Fs::write(v: u64) -> u64 uses { Fs } { return v + 1; }
+fn Clock::now() uses Clock -> u64 { return 100; }
+fn Fs::write(v: u64) uses Fs -> u64 { return v + 1; }
 
 fn FixedClock::now() -> u64 { return 7; }
 fn MemFs::write(v: u64) -> u64 { return v + 2; }
 
-fn test_save(v: u64) -> u64 provide { Clock = FixedClock, Fs = MemFs } {
+fn test_save(v: u64) provide Clock = FixedClock, Fs = MemFs -> u64 {
     return Fs::write(v) + Clock::now();       // statically resolves to the fakes
 }
 
-fn nested_mock() -> u64 provide { Clock = FixedClock } {
-    fn inner() -> u64 uses { Clock } {
+fn nested_mock() provide Clock = FixedClock -> u64 {
+    fn inner() uses Clock -> u64 {
         return Clock::now();                  // outer provide applies to inner
     }
     return inner();
 }
 ```
 
-`main() uses { Clock, Fs }` can still call the real `save(5)`, while
+`main() uses Clock, Fs` can still call the real `save(5)`, while
 `test_save(5)` prints the fake result without any runtime switch. The
 resolution is compile-time name resolution:
 
@@ -154,16 +154,16 @@ as an explicit handle, combined with the `uses` check:
 ```goose
 cap Clock;
 
-fn SystemClock::now() -> u64 uses { Clock } { return 10; }
+fn SystemClock::now() uses Clock -> u64 { return 10; }
 fn MockClock::now() -> u64 { return 20; }
 
 // The callee declares the capability any handle may need.
-fn read_with<Read>() -> u64 uses { Clock } { return Read(); }
+fn read_with<Read>() uses Clock -> u64 { return Read(); }
 
 // A pure callee accepts only handles whose body needs no undeclared capability.
 fn read_without<Read>() -> u64 { return Read(); }
 
-fn main() uses { Clock } {
+fn main() uses Clock {
     print(read_with(SystemClock::now), " ",
           read_with(MockClock::now), " ",
           read_without(MockClock::now), "\n");   // 10 20 20
@@ -182,7 +182,7 @@ missing part of the contract:
   search, dictionary, or dispatch table.
 
 The conservative side is intentional: `read_with` still declares
-`uses { Clock }` even when called with the pure `MockClock::now`. Full
+`uses Clock` even when called with the pure `MockClock::now`. Full
 effect-set polymorphism would infer or parameterize that set; it is deferred.
 
 ## 4. Scalar refinements: named domain invariants on constants
@@ -253,20 +253,20 @@ import std;
 cap Clock;
 cap Fs;
 
-fn Clock::now() -> u64 uses { Clock } { return 100; }
-fn Fs::write(v: u64) -> u64 uses { Fs } { return v + 1; }
+fn Clock::now() uses Clock -> u64 { return 100; }
+fn Fs::write(v: u64) uses Fs -> u64 { return v + 1; }
 fn FixedClock::now() -> u64 { return 7; }
 fn MemFs::write(v: u64) -> u64 { return v + 2; }
 
-fn save(v: u64) -> u64 uses { Fs, Clock } {
+fn save(v: u64) uses Fs, Clock -> u64 {
     return Fs::write(v) + Clock::now();
 }
 
-fn test_save(v: u64) -> u64 provide { Clock = FixedClock, Fs = MemFs } {
+fn test_save(v: u64) provide Clock = FixedClock, Fs = MemFs -> u64 {
     return Fs::write(v) + Clock::now();
 }
 
-fn read_with<Read>() -> u64 uses { Clock } { return Read(); }
+fn read_with<Read>() uses Clock -> u64 { return Read(); }
 fn read_without<Read>() -> u64 { return Read(); }
 
 type Month = u8 where self >= 1 && self <= 12;
@@ -274,7 +274,7 @@ type SmallMonth = Month where self <= 6;
 
 fn quarter(m: Month) -> u8 { return (m - 1) / 3 + 1; }
 
-fn main() uses { Clock, Fs } {
+fn main() uses Clock, Fs {
     let m: Month = 12;
     let s: SmallMonth = 6;
     print("real ", save(5), " mock ", test_save(5), "\n");
@@ -305,10 +305,10 @@ system, and all remain compile-time-only and erased before code generation:
 | Operation conformance | Interface/namespace operation checks even when uncalled | Goose `requires`/`ensures` describe value properties, not provider namespace operation completeness. |
 | Claims-integrated audit | `uses`/`provide`/capability calls in `--claims` and `--claims-json` | Goose claims report runtime `effects` (prints, threads, C calls) and abort facts, not declared authority or lexical provider resolution. |
 | Named capability bundles | `cap Io = { Clock, Fs };` and bundle `provide` | No capability set algebra or bundled provider binding in Goose 2026.6. |
-| Effect-polymorphic handles | `fn apply<F>() uses { F }` expands per instantiation | Goose generic function values carry types, not capability requirements. |
+| Effect-polymorphic handles | `fn apply<F>() uses F` expands per instantiation | Goose generic function values carry types, not capability requirements. |
 | Capability interfaces | `cap Clock { fn now() -> u64; }` | No static trait/interface operation contract attached to authority declarations in Goose; no runtime dictionary is added either. |
 | Contract refinement | refined types on interface operation parameters/returns | Refined named scalar contracts are not part of Goose provider conformance; implementations cannot silently weaken `Port` to `u32`. |
-| Contextual function bounds | `F: fn(...) -> R uses { Clock }` | Goose function type bounds are documentation only; Goosy enforces the capability upper bound at instantiation. |
+| Contextual function bounds | `F: fn(...) uses Clock -> R` | Goose function type bounds are documentation only; Goosy enforces the capability upper bound at instantiation. |
 
 Remaining planned stages (M6–M10) are documented in
 [`goosy-capability-system-spec.md`](goosy-capability-system-spec.md) and

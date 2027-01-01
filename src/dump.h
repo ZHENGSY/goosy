@@ -124,6 +124,13 @@ inline void TypeExpr::Dump(string &s, size_t limit) const {
                     fn->args[i]->Dump(s, limit);
                 }
                 s += ")";
+                if (!fn->caps.empty()) {
+                    s += " uses ";
+                    for (size_t i = 0; i < fn->caps.size(); i++) {
+                        if (i) s += ", ";
+                        Append(s, fn->caps[i].name);
+                    }
+                }
                 if (!fn->rets.empty()) {
                     s += " -> ";
                     if (fn->rets.size() > 1) s += "(";
@@ -132,14 +139,6 @@ inline void TypeExpr::Dump(string &s, size_t limit) const {
                         fn->rets[i]->Dump(s, limit);
                     }
                     if (fn->rets.size() > 1) s += ")";
-                }
-                if (!fn->caps.empty()) {
-                    s += " uses {";
-                    for (size_t i = 0; i < fn->caps.size(); i++) {
-                        if (i) s += ",";
-                        Append(s, " ", fn->caps[i].name);
-                    }
-                    s += " }";
                 }
             }
             break;
@@ -820,6 +819,20 @@ inline void FnDecl::Dump(string &s, int ind) const {
         }
     }
     s += ")";
+    if (!sf->provides.empty()) {
+        s += " provide";
+        for (size_t i = 0; i < sf->provides.size(); i++) {
+            if (i) s += ",";
+            Append(s, " ", sf->provides[i].cap, " = ", sf->provides[i].impl);
+        }
+    }
+    if (!sf->caps.empty()) {
+        s += " uses ";
+        for (size_t i = 0; i < sf->caps.size(); i++) {
+            if (i) s += ", ";
+            Append(s, sf->caps[i].name);
+        }
+    }
     if (sf->has_rets) {
         s += " -> ";
         for (size_t i = 0; i < sf->rets.size(); i++) {
@@ -835,22 +848,6 @@ inline void FnDecl::Dump(string &s, int ind) const {
     if (sf->resumetype) {
         s += " resume ";
         sf->resumetype->Dump(s);
-    }
-    if (!sf->caps.empty()) {
-        s += " uses {";
-        for (size_t i = 0; i < sf->caps.size(); i++) {
-            if (i) s += ",";
-            Append(s, " ", sf->caps[i].name);
-        }
-        s += " }";
-    }
-    if (!sf->provides.empty()) {
-        s += " provide {";
-        for (size_t i = 0; i < sf->provides.size(); i++) {
-            if (i) s += ",";
-            Append(s, " ", sf->provides[i].cap, " = ", sf->provides[i].impl);
-        }
-        s += " }";
     }
     if (sf->clause) {
         s += " requires ";

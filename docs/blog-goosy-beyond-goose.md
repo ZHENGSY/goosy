@@ -15,7 +15,7 @@ English edition: [Goosy: What You Gain on Top of Goose's Zero-Runtime-Cost Model
 Goosy 没有给 Goose 加堆、GC、运行时派发表或新的调用约定。它加的是一组**编译期契约**：
 
 - `cap` + `uses`：把“这个函数需要调用哪些外部权限”写进签名，并由编译器检查；
-- `provide { Cap = Impl }`：在词法作用域内把能力名静态重定向到实现命名空间；
+- `provide Cap = Impl`：在词法作用域内把能力名静态重定向到实现命名空间；
 - 显式能力句柄：把实现作为普通泛型函数值由调用者传入，同时保留纯度检查；
 - `type T = Base where ...`：给标量一个可复用的领域类型名，并在所有常量装配点检查不变量。
 
@@ -51,19 +51,19 @@ Goosy 把权限变成函数契约的一部分：
 cap Clock;
 cap Fs;
 
-fn Clock::now() -> u64 uses { Clock } { return 100; }
-fn Fs::write(v: u64) -> u64 uses { Fs } { return v + 1; }
+fn Clock::now() uses Clock -> u64 { return 100; }
+fn Fs::write(v: u64) uses Fs -> u64 { return v + 1; }
 
 // 纯函数：这里调用 Clock::now 或 Fs::write 会直接编译失败
 fn elapsed(start: u64, end: u64) -> u64 {
     return end - start;
 }
 
-fn stamp() -> u64 uses { Clock } {
+fn stamp() uses Clock -> u64 {
     return Clock::now();
 }
 
-fn save(v: u64) -> u64 uses { Fs, Clock } {
+fn save(v: u64) uses Fs, Clock -> u64 {
     return Fs::write(v) + Clock::now();
 }
 ```
@@ -79,7 +79,7 @@ the uses of main and not provided here
 
 - **无法用编译器证明一个辅助函数是纯的。** 在 Goosy 里，没有 `uses` 的函数体内出现需要能力的调用就是类型错误。
 - **重构会触发连锁提示。** 如果在深层 helper 里加了一句 `Clock::now()`，整条调用链要么在 `uses` 里声明 `Clock`，要么用 `provide` 消解；Goose 里同一处改动会静默通过。
-- **权限按名字匹配。** `uses { Fs }` 不能糊弄一个要求 `Clock` 的调用。
+- **权限按名字匹配。** `uses Fs` 不能糊弄一个要求 `Clock` 的调用。
 - **泛型实例化时也检查。** 把带能力要求的函数值传进泛型参数，被调者实例化时会检查它是否声明了对应能力。
 
 代价是 `uses` 是程序员写的上近似，不会自动推导最小效果集，也没有运行时表示。
@@ -97,18 +97,18 @@ Goosy 的 `provide` 是函数体级的词法绑定：
 cap Clock;
 cap Fs;
 
-fn Clock::now() -> u64 uses { Clock } { return 100; }
-fn Fs::write(v: u64) -> u64 uses { Fs } { return v + 1; }
+fn Clock::now() uses Clock -> u64 { return 100; }
+fn Fs::write(v: u64) uses Fs -> u64 { return v + 1; }
 
 fn FixedClock::now() -> u64 { return 7; }
 fn MemFs::write(v: u64) -> u64 { return v + 2; }
 
-fn test_save(v: u64) -> u64 provide { Clock = FixedClock, Fs = MemFs } {
+fn test_save(v: u64) provide Clock = FixedClock, Fs = MemFs -> u64 {
     return Fs::write(v) + Clock::now();   // 编译期重定向到假实现
 }
 
-fn nested_mock() -> u64 provide { Clock = FixedClock } {
-    fn inner() -> u64 uses { Clock } {
+fn nested_mock() provide Clock = FixedClock -> u64 {
+    fn inner() uses Clock -> u64 {
         return Clock::now();              // 外层 provide 对内层函数生效
     }
     return inner();
@@ -134,13 +134,13 @@ Goosy 没有实现完整的效果集多态，但提供了一个中间的显式�
 ```goose
 cap Clock;
 
-fn SystemClock::now() -> u64 uses { Clock } { return 10; }
+fn SystemClock::now() uses Clock -> u64 { return 10; }
 fn MockClock::now() -> u64 { return 20; }
 
-fn read_with<Read>() -> u64 uses { Clock } { return Read(); }
+fn read_with<Read>() uses Clock -> u64 { return Read(); }
 fn read_without<Read>() -> u64 { return Read(); }
 
-fn main() uses { Clock } {
+fn main() uses Clock {
     print(read_with(SystemClock::now), " ",
           read_with(MockClock::now), " ",
           read_without(MockClock::now), "\n");   // 10 20 20
@@ -153,7 +153,7 @@ Goose 早就可以传泛型函数值，但函数值只携带类型信息，不�
 - 带能力要求的函数值不能传给纯函数值参数的被调者，在实例化时拒绝（`read_without(SystemClock::now)` 编译失败）；
 - 实现由调用点显式选择，没有隐式搜索、字典或派发表。
 
-保守之处也很明确：即使传入纯的 `MockClock::now`，`read_with` 仍要声明 `uses { Clock }`。完整效果多态会把效果集做成泛型参数并推导子集关系，这一版刻意推迟了。
+保守之处也很明确：即使传入纯的 `MockClock::now`，`read_with` 仍要声明 `uses Clock`。完整效果多态会把效果集做成泛型参数并推导子集关系，这一版刻意推迟了。
 
 ## 5. 变化四：给标量一个名字和不变量
 
@@ -205,20 +205,20 @@ import std;
 cap Clock;
 cap Fs;
 
-fn Clock::now() -> u64 uses { Clock } { return 100; }
-fn Fs::write(v: u64) -> u64 uses { Fs } { return v + 1; }
+fn Clock::now() uses Clock -> u64 { return 100; }
+fn Fs::write(v: u64) uses Fs -> u64 { return v + 1; }
 fn FixedClock::now() -> u64 { return 7; }
 fn MemFs::write(v: u64) -> u64 { return v + 2; }
 
-fn save(v: u64) -> u64 uses { Fs, Clock } {
+fn save(v: u64) uses Fs, Clock -> u64 {
     return Fs::write(v) + Clock::now();
 }
 
-fn test_save(v: u64) -> u64 provide { Clock = FixedClock, Fs = MemFs } {
+fn test_save(v: u64) provide Clock = FixedClock, Fs = MemFs -> u64 {
     return Fs::write(v) + Clock::now();
 }
 
-fn read_with<Read>() -> u64 uses { Clock } { return Read(); }
+fn read_with<Read>() uses Clock -> u64 { return Read(); }
 fn read_without<Read>() -> u64 { return Read(); }
 
 type Month = u8 where self >= 1 && self <= 12;
@@ -226,7 +226,7 @@ type SmallMonth = Month where self <= 6;
 
 fn quarter(m: Month) -> u8 { return (m - 1) / 3 + 1; }
 
-fn main() uses { Clock, Fs } {
+fn main() uses Clock, Fs {
     let m: Month = 12;
     let s: SmallMonth = 6;
     print("real ", save(5), " mock ", test_save(5), "\n");
@@ -297,8 +297,8 @@ Goose 的价值是“无堆、可预测、零成本抽象”；Goosy 没有破�
 - **能力接口显式操作签名。** Goose 2026.6 有 `requires`/`ensures` 和 claims 来描述值与 abort 性质，但没有“声明一次能力接口，所有实现必须提供匹配操作”的静态接口契约。Goosy 现在支持 `cap Clock { fn now() -> u64; }`，即使 `provide` 目标从未被调用，也会检查每个操作是否存在且签名兼容。
 - **能力契约 refinement。** `type Port = u32 where ...` 可以出现在接口操作参数与返回值上；实现若写成普通 `u32`，就弱化了 `Port` 契约而被拒绝；通过默认或 `provide` 实现调用时仍保留 refinement 检查。Goose 的 `requires`/`ensures` 不能把可复用的命名标量契约挂到每个接口实现上。
 - **局部词法 `provide` 与命名效果集合。** `provide { Clock = Mock } { ... }` 把静态替换限制在块作用域，嵌套函数继承绑定；`cap Io = { Clock, Fs };` 定义可复用能力束，`provide { Io = MockIo }` 用同一实现命名空间绑定整个束并检查所有成员。Goose 2026.6 只能手传函数值或使用运行时开关，签名污染或运行时状态难以避免。
-- **效果多态泛型句柄。** `uses { F }` 在每次实例化时展开为 `F` 所绑定函数的能力集：纯函数可以直接调用 `apply(MockClock::now)`，而 `apply(SystemClock::now)` 需要 `Clock`。Goose 的泛型函数值携带类型，不携带能力需求。
-- **上下文函数约束。** `F: fn() -> u64 uses { Clock }` 给泛型函数参数加上能力上界，实例化时拒绝超出上界的函数值。由于 Goose 函数值是编译期实体，“上下文函数类型”在 Goose 里以这种零运行时、可检查的形式落地。
+- **效果多态泛型句柄。** `uses F` 在每次实例化时展开为 `F` 所绑定函数的能力集：纯函数可以直接调用 `apply(MockClock::now)`，而 `apply(SystemClock::now)` 需要 `Clock`。Goose 的泛型函数值携带类型，不携带能力需求。
+- **上下文函数约束。** `F: fn() uses Clock -> u64` 给泛型函数参数加上能力上界，实例化时拒绝超出上界的函数值。由于 Goose 函数值是编译期实体，“上下文函数类型”在 Goose 里以这种零运行时、可检查的形式落地。
 - **能力审计接入 `--claims`。** Goosy 在现有 Goose `--claims` / `--claims-json` 报告中增加 `uses`、`provide`、能力调用与重定向信息，而不是另起报告。Goose 2026.6 的 `effects` 报告运行时效果（打印/线程/C 调用），无法回答“这个函数声明需要哪些权限、某个调用由哪次 `provide` 解析”。
 - **refinement 常量传播与诊断。** 不可变局部变量和常量表达式会传播到 refinement fit site；保守范围/布尔分析拒绝明显不可满足谓词，并对冗余/恒真谓词告警。Goose 的证明器处理 `requires`/`ensures` 与数组/abort 事实，不提供这种可复用标量领域别名。
 

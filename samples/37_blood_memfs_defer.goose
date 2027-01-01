@@ -13,7 +13,7 @@ var HOST_PATH: u8[..64] = [];
 var HOST_TEXT: u8[..256] = [];
 var HOST_HAS: bool = false;
 
-fn Fs::write_text(path: u8[:], text: u8[:]) -> bool uses { Fs } {
+fn Fs::write_text(path: u8[:], text: u8[:]) uses Fs -> bool {
     if path.len > HOST_PATH.cap || text.len > HOST_TEXT.cap { return false; }
     HOST_PATH.clear();
     HOST_PATH.append(path);
@@ -23,14 +23,14 @@ fn Fs::write_text(path: u8[:], text: u8[:]) -> bool uses { Fs } {
     return true;
 }
 
-fn Fs::append_text(path: u8[:], text: u8[:]) -> bool uses { Fs } {
+fn Fs::append_text(path: u8[:], text: u8[:]) uses Fs -> bool {
     if !HOST_HAS || compare(HOST_PATH[..], path) != 0 { return false; }
     if HOST_TEXT.len + text.len > HOST_TEXT.cap { return false; }
     HOST_TEXT.append(text);
     return true;
 }
 
-fn Fs::read_text(path: u8[:], out: u8[>..]&) -> bool uses { Fs } {
+fn Fs::read_text(path: u8[:], out: u8[>..]&) uses Fs -> bool {
     if !HOST_HAS || compare(HOST_PATH[..], path) != 0 { return false; }
     out.append(HOST_TEXT);
     return true;
@@ -69,7 +69,7 @@ fn MemFs::read_text(path: u8[:], out: u8[>..]&) -> bool {
     return true;
 }
 
-fn Stdio::write_out(text: u8[:]) uses { Stdio } {
+fn Stdio::write_out(text: u8[:]) uses Stdio {
     print(text);
 }
 
@@ -80,7 +80,7 @@ fn Capture::write_out(text: u8[:]) {
 }
 
 var CLOCK_NOW: u64 = 0;
-fn Clock::now() -> u64 uses { Clock } { return CLOCK_NOW; }
+fn Clock::now() uses Clock -> u64 { return CLOCK_NOW; }
 
 var TEST_CLOCK_NOW: u64 = 0;
 fn TestClock::now() -> u64 { return TEST_CLOCK_NOW; }
@@ -91,7 +91,7 @@ var TEST_ENV_VALUE: u8[..64] = [];
 var TEST_ENV_SET: bool = false;
 var TEST_ENV_COUNT: u64 = 0;
 
-fn Env::get(name: u8[:], out: u8[>..]&) -> bool uses { Env } {
+fn Env::get(name: u8[:], out: u8[>..]&) uses Env -> bool {
     return false;
 }
 
@@ -125,13 +125,13 @@ fn greet(name: u8[:], out: u8[>..]&) {
     format(out, "hello, ", name);
 }
 
-fn run_memfs_tests() provide { Fs = MemFs, Stdio = Capture, Clock = TestClock, Env = TestEnv } {
+fn run_memfs_tests() provide Fs = MemFs, Stdio = Capture, Clock = TestClock, Env = TestEnv {
     MemFs::reset();
     TEST_CLOCK_NOW = 0;
     TestEnv::reset();
     CAPTURE.clear();
 
-    fn round_trip() -> bool uses { Fs } {
+    fn round_trip() uses Fs -> bool {
         if !Fs::write_text("/a.txt", "hi") { return false; }
         var first: u8[>..] = [];
         if !Fs::read_text("/a.txt", first) { return false; }
@@ -163,7 +163,7 @@ fn run_memfs_tests() provide { Fs = MemFs, Stdio = Capture, Clock = TestClock, E
     print("env: ", had_mode, " ", has_mode, " ", mode2, " count=", TestEnv::var_count());
 }
 
-fn run_fresh() -> u64 provide { Env = TestEnv } {
+fn run_fresh() provide Env = TestEnv -> u64 {
     TestEnv::reset();
     var mode: u8[>..] = [];
     let has = Env::get("MODE", mode);

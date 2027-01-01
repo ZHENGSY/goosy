@@ -265,7 +265,7 @@ struct TypeName : TypeDetail {       // TY_UNRESOLVED and TY_GENERIC
     bool opaque = false;
 };
 
-// One capability required by a function (`uses { Fs, Clock }`).
+// One capability required by a function (`uses Fs, Clock`).
 struct CapUse {
     string_view name;
     Line line;
@@ -280,7 +280,7 @@ struct TypeFn : TypeDetail {         // TY_FN
     vector<TypeExpr *> rets;
     bool has_sig = false;            // Bare `fn` vs full signature.
     // Goosy M5: optional capability requirement of a contextual function
-    // bound, `fn(...) -> T uses { Cap, ... }`.
+    // bound, `fn(...) uses Cap, ... -> T`.
     vector<CapUse> caps;
 };
 
@@ -1400,7 +1400,7 @@ NODE(RangeExpr)                 // Only inside for-headers.
 NODE_END
 
 // A { stmt* expr? } sequence; tail is the value-producing trailing expression.
-// One capability provision (`provide { Fs = MockFs }`): in this function's
+// One capability provision (`provide Fs = MockFs`): in this function's
 // body, calls requiring `cap` are permitted, and calls to functions in the
 // namespace named `cap` statically resolve to the same leaf in `impl`.
 struct CapProvide {
@@ -1927,8 +1927,8 @@ struct SFunction {
     string_view ResultNameOf(size_t i) const {
         return i < retnames.size() ? retnames[i].name : string_view {};
     }
-    // Goosy: capabilities this function declares it uses (`uses { ... }`),
-    // and capabilities it provides for its body (`provide { Cap = Impl }`).
+    // Goosy: capabilities this function declares it uses (`uses Cap, ...`),
+    // and capabilities it provides for its body (`provide Cap = Impl`).
     vector<CapUse> caps;
     // Source spellings of `uses` entries before bundle expansion (for claims
     // provenance: Source Declaration vs Expanded Requirement).

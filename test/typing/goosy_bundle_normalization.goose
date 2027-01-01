@@ -8,14 +8,14 @@ cap N1 = { A, B, C };
 cap N2 = { C, A, BC };
 cap N3 = { A, BC };
 
-fn A::touch() -> u64 uses { A } { return 1; }
-fn B::touch() -> u64 uses { B } { return 2; }
-fn C::touch() -> u64 uses { C } { return 3; }
+fn A::touch() uses A -> u64 { return 1; }
+fn B::touch() uses B -> u64 { return 2; }
+fn C::touch() uses C -> u64 { return 3; }
 
-fn one() -> u64 uses { N1 } { return A::touch() + B::touch() + C::touch(); }
-fn two() -> u64 uses { N2 } { return A::touch() + B::touch() + C::touch(); }
-fn three() -> u64 uses { N3 } { return A::touch() + B::touch() + C::touch(); }
+fn one() uses N1 -> u64 { return A::touch() + B::touch() + C::touch(); }
+fn two() uses N2 -> u64 { return A::touch() + B::touch() + C::touch(); }
+fn three() uses N3 -> u64 { return A::touch() + B::touch() + C::touch(); }
 
-fn main() uses { N1 } {
+fn main() uses N1 {
     print(one(), " ", two(), " ", three(), "\n");
 }

@@ -9,11 +9,11 @@
 ```goose
 cap Clock;
 
-fn Clock::now() -> u64 uses { Clock } { return 100; }
+fn Clock::now() uses Clock -> u64 { return 100; }
 
-fn stamp() -> u64 uses { Clock } { return Clock::now(); }
+fn stamp() uses Clock -> u64 { return Clock::now(); }
 
-fn main() uses { Clock } {
+fn main() uses Clock {
     print(stamp(), "\n"); // 100
 }
 ```
@@ -42,14 +42,14 @@ fn main() {
 
 ```goose
 cap Clock;
-fn Clock::now() -> u64 uses { Clock } { return 100; }
+fn Clock::now() uses Clock -> u64 { return 100; }
 fn MockClock::now() -> u64 { return 7; }
 
-fn test_clock() -> u64 provide { Clock = MockClock } {
+fn test_clock() provide Clock = MockClock -> u64 {
     return Clock::now(); // 编译期解析为 MockClock::now()
 }
 
-fn main() uses { Clock } {
+fn main() uses Clock {
     print("real ", Clock::now(), " mock ", test_clock(), "\n");
     var local: u64 = 0;
     provide { Clock = MockClock } {
@@ -77,14 +77,14 @@ cap Network {
     fn connect(port: Port) -> Port;
 }
 
-fn Network::connect(p: Port) -> Port uses { Network } { return p; }
+fn Network::connect(p: Port) uses Network -> Port { return p; }
 fn MockNetwork::connect(p: Port) -> Port { return p; }
 
-fn test() -> Port provide { Network = MockNetwork } {
+fn test() provide Network = MockNetwork -> Port {
     return Network::connect(80);
 }
 
-fn main() uses { Network } {
+fn main() uses Network {
     print(Network::connect(443), " ", test(), "\n");
 }
 ```
@@ -100,18 +100,18 @@ cap Clock;
 cap Fs;
 cap Io = { Clock, Fs };
 
-fn Clock::now() -> u64 uses { Clock } { return 100; }
-fn Fs::write(v: u64) -> u64 uses { Fs } { return v + 1; }
+fn Clock::now() uses Clock -> u64 { return 100; }
+fn Fs::write(v: u64) uses Fs -> u64 { return v + 1; }
 
 fn MockIo::now() -> u64 { return 7; }
 fn MockIo::write(v: u64) -> u64 { return v + 2; }
 
-fn save(v: u64) -> u64 uses { Io } { return Fs::write(v) + Clock::now(); }
-fn test_save(v: u64) -> u64 provide { Io = MockIo } {
+fn save(v: u64) uses Io -> u64 { return Fs::write(v) + Clock::now(); }
+fn test_save(v: u64) provide Io = MockIo -> u64 {
     return Fs::write(v) + Clock::now();
 }
 
-fn main() uses { Io } {
+fn main() uses Io {
     print(save(5), " ", test_save(5), "\n"); // 106 14
 }
 ```
@@ -123,20 +123,20 @@ fn main() uses { Io } {
 ```goose
 cap Clock;
 
-fn Clock::now() -> u64 uses { Clock } { return 100; }
+fn Clock::now() uses Clock -> u64 { return 100; }
 fn MockClock::now() -> u64 { return 7; }
 
-// F 实际绑定的能力集合通过 uses { F } 传递。
-fn apply<F>() -> u64 uses { F } { return F(); }
+// F 实际绑定的能力集合通过 uses F 传递。
+fn apply<F>() uses F -> u64 { return F(); }
 
 // 上下文约束限制可以传给 F 的函数值。
-fn bounded<F: fn() -> u64 uses { Clock }>() -> u64 uses { F } {
+fn bounded<F: fn() uses Clock -> u64>() uses F -> u64 {
     return F();
 }
 
 fn pure() -> u64 { return apply(MockClock::now); } // 不需要能力
 
-fn main() uses { Clock } {
+fn main() uses Clock {
     print(apply(Clock::now), " ", pure(), " ",
           bounded(Clock::now), " ", bounded(MockClock::now), "\n");
 }
@@ -148,7 +148,7 @@ fn main() uses { Clock } {
 100 7 100 7
 ```
 
-纯调用者使用 `apply(SystemClock::now)` 会因为实例化需要 `Clock` 被拒绝；把使用 `Fs` 的函数传给 `bounded` 会因为超出约束 `uses { Clock }` 被拒绝。
+纯调用者使用 `apply(SystemClock::now)` 会因为实例化需要 `Clock` 被拒绝；把使用 `Fs` 的函数传给 `bounded` 会因为超出约束 `uses Clock` 被拒绝。
 
 ## 7. 用 claims 检查契约
 
@@ -167,7 +167,7 @@ python3 tools/capaudit.py snapshot after.json --out surface.json
 python3 tools/capaudit.py diff before.json after.json
 ```
 
-如需在 mock 实现中做可选的运行时追踪，普通包 `packages/capkit` 提供
+如需在 mock 实现中做可选的运行时追踪，缺省系统包 `capkit`（`import capkit;`）提供
 `capkit::record`、`reset_audit`、`count`、`report` 和确定性测试时钟；
 参见 `samples/47_goosy_capkit_trace.goose`。
 

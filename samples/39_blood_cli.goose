@@ -10,11 +10,11 @@ cap Stdio;
 var MOCK_ARGS: u8[..128] = [];
 var CAPTURE: u8[>..] = [];
 
-fn Env::args_line() -> u8[:] uses { Env } {
+fn Env::args_line() uses Env -> u8[:] {
     return "prog";
 }
 
-fn Stdio::write_out(text: u8[:]) uses { Stdio } {
+fn Stdio::write_out(text: u8[:]) uses Stdio {
     print(text);
 }
 
@@ -35,11 +35,11 @@ var PARSED_COUNT: i64 = 0;
 var PARSED_NAMES: i64 = 0;
 var PARSED_FIRST: u8[..32] = [];
 
-fn mock_cli(line: u8[:]) -> i64 provide { Env = TestEnv, Stdio = Capture } {
+fn mock_cli(line: u8[:]) provide Env = TestEnv, Stdio = Capture -> i64 {
     TestEnv::set_args(line);
     CAPTURE.clear();
 
-    fn run_cli() -> i64 uses { Env, Stdio } {
+    fn run_cli() uses Env, Stdio -> i64 {
         PARSED_COUNT = 1;
         PARSED_NAMES = 0;
         PARSED_FIRST.clear();

@@ -7,9 +7,9 @@ cap Clock {
     fn now() -> u64;
 }
 
-fn SystemClock::now() -> u64 uses { SystemClock } { return 100; }
-fn Clock::now() -> u64 uses { SystemClock } { return SystemClock::now(); }
+fn SystemClock::now() uses SystemClock -> u64 { return 100; }
+fn Clock::now() uses SystemClock -> u64 { return SystemClock::now(); }
 
-fn main() uses { Clock, SystemClock } {
+fn main() uses Clock, SystemClock {
     print(Clock::now(), "\n");
 }

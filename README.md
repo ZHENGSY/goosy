@@ -44,7 +44,7 @@ Goosy's direction and acceptance gates are recorded in
   constant evaluation, refinement diagnostics, integration with Goose proof
   facts deferred.
 - **M3 — Full effect polymorphism (Under development):** effect parameters
-  from generic function values (`uses { F }`) and named capability bundles
+  from generic function values (`uses F`) and named capability bundles
   (`cap Io = { Clock, Fs };`) with bundle provisioning are implemented; row
   variables, explicit union/subset constraints, and effect-polymorphic
   function types remain deferred.
@@ -54,7 +54,7 @@ Goosy's direction and acceptance gates are recorded in
   provided implementations are checked against them with no runtime trait
   dictionary.
 - **M5 — Contextual contracts (Implemented):** capability-bounded generic
-  function types (`F: fn(...) uses { Clock }`) and refinement contracts on
+  function types (`F: fn(...) uses Clock`) and refinement contracts on
   capability operation parameters/returns.
 - **Next stage (validation first, admission-gated):** validate the existing
   `cap`/`uses`/`provide` + function-type `uses` core on callbacks, blocks,
@@ -73,10 +73,10 @@ and trait/derive systems are documented as deferred or non-goals in that file.
 
 | Priority | Feature | Syntax | Status |
 |---|---|---|---|
-| P0 | Named capabilities and `uses` contracts | `cap Clock;` / `fn f() uses { Clock }` | Implemented |
+| P0 | Named capabilities and `uses` contracts | `cap Clock;` / `fn f() uses Clock` | Implemented |
 | P1 | Scalar refinement types | `type Month = u8 where self >= 1 && self <= 12;` | Implemented (compile-time constants only) |
-| P2 | Static capability provision | `provide { Clock = MockClock }` | Implemented (lexical static redirection) |
-| P3 | Explicit and effect-polymorphic capability handles | generic function-value parameters / `uses { F }` | Implemented (`uses { F }` expands per instantiation); full row polymorphism deferred |
+| P2 | Static capability provision | `provide Clock = MockClock` | Implemented (lexical static redirection) |
+| P3 | Explicit and effect-polymorphic capability handles | generic function-value parameters / `uses F` | Implemented (`uses F` expands per instantiation); full row polymorphism deferred |
 
 ### P0: capabilities and `uses`
 
@@ -84,11 +84,11 @@ and trait/derive systems are documented as deferred or non-goals in that file.
 cap Clock;
 cap Fs;
 
-fn Clock::now() -> u64 uses { Clock } { return 100; }
-fn Fs::write(v: u64) -> u64 uses { Fs } { return v + 1; }
+fn Clock::now() uses Clock -> u64 { return 100; }
+fn Fs::write(v: u64) uses Fs -> u64 { return v + 1; }
 
-fn stamp() -> u64 uses { Clock } { return Clock::now(); }
-fn save(v: u64) -> u64 uses { Fs, Clock } {
+fn stamp() uses Clock -> u64 { return Clock::now(); }
+fn save(v: u64) uses Fs, Clock -> u64 {
     return Fs::write(v) + Clock::now();
 }
 ```
@@ -128,10 +128,10 @@ arithmetic, bitwise, comparison, shift, and short-circuit logical operators.
 ```goose
 cap Clock;
 
-fn Clock::now() -> u64 uses { Clock } { return 100; }
+fn Clock::now() uses Clock -> u64 { return 100; }
 fn MockClock::now() -> u64 { return 7; }
 
-fn pure_clock() -> u64 provide { Clock = MockClock } {
+fn pure_clock() provide Clock = MockClock -> u64 {
     return Clock::now();       // resolved at compile time to MockClock::now()
 }
 ```
@@ -147,11 +147,11 @@ A generic function parameter named in `uses` expands to the capabilities of
 the function value bound to it at instantiation:
 
 ```goose
-fn apply<F>() -> u64 uses { F } { return F(); }
+fn apply<F>() uses F -> u64 { return F(); }
 
-fn pure_caller() -> u64 { return apply(MockClock::now); }          // uses {}
-fn effectful_caller() -> u64 uses { Clock } {
-    return apply(SystemClock::now);                               // uses { Clock }
+fn pure_caller() -> u64 { return apply(MockClock::now); }          // no capability requirement
+fn effectful_caller() uses Clock -> u64 {
+    return apply(SystemClock::now);                               // uses Clock
 }
 ```
 
@@ -161,7 +161,7 @@ explicit-handle pattern passes an ordinary generic function value at the call
 site:
 
 ```goose
-fn read_with<Read>() -> u64 uses { Clock } {
+fn read_with<Read>() uses Clock -> u64 {
     return Read();             // Clock is declared conservatively
 }
 
@@ -185,9 +185,9 @@ that can be erased entirely in the compiler front end:
 
 | Need | Goose | Goosy |
 |---|---|---|
-| State in a signature that a function may use a clock or filesystem | Convention, naming, or review; no compiler-enforced authority declaration | `fn f() uses { Clock, Fs }`; callers must declare or `provide` the capability |
+| State in a signature that a function may use a clock or filesystem | Convention, naming, or review; no compiler-enforced authority declaration | `fn f() uses Clock, Fs`; callers must declare or `provide` the capability |
 | Prove a helper does not reach an external authority | Not expressible as a checked property | A missing `uses` entry is a typecheck error |
-| Swap an implementation for a scope without runtime dispatch | Pass function values/structs through every layer, or use a global switch (runtime state, prone to interference) | `fn f() provide { Clock = FixedClock }` redirects `Cap::op` lexically at compile time |
+| Swap an implementation for a scope without runtime dispatch | Pass function values/structs through every layer, or use a global switch (runtime state, prone to interference) | `fn f() provide Clock = FixedClock` redirects `Cap::op` lexically at compile time |
 | Reject an effectful function value passed to a pure higher-order function | Function values carry types, not capability requirements | Checked when the generic callee is instantiated |
 | Give a scalar domain concept a reusable name and invariant | Repeat `requires`/`ensures`, assertions, or helper functions at each site | `type Month = u8 where self >= 1 && self <= 12;`, checked at all constant fit sites |
 | Narrow an existing domain type | Repeat the condition at each use site | `type SmallMonth = Month where self <= 6;` |
@@ -216,7 +216,7 @@ What Goosy took from Blood:
 
 - **Effects are part of a function's contract.** Blood writes
   `fn f() -> T / {Effect}` and checks that a function's inferred effects are a
-  subset of its declared row. Goosy writes `fn f() -> T uses { Eff }` and
+  subset of its declared row. Goosy writes `fn f() uses Eff -> T` and
   rejects undeclared capabilities in the body.
 - **Effect rows are directional.** In Blood, `pure <: effectful`, but not the
   reverse. Goosy likewise accepts a pure function value where a capability-using
@@ -224,7 +224,7 @@ What Goosy took from Blood:
   that does not declare (or provide) the capability.
 - **Handlers discharge effects statically where possible.** Blood's
   `with Handler handle { ... }` discharges an effect for a dynamic region.
-  Goosy's `provide { Eff = Impl }` discharges and redirects the capability at
+  Goosy's `provide Eff = Impl` discharges and redirects the capability at
   compile time, with no runtime evidence, continuation, or handler state.
 - **Purity/effect checking is a type-level obligation.** Neither language
   permits an effectful function to masquerade as pure.
@@ -250,7 +250,7 @@ What Goosy deliberately does not implement:
   observable result but are not runtime region semantics.
 - **No row variables or qualified effect paths.** Goosy's `uses` sets are
   explicit; generic function-value parameters can carry capability bundles through
-  `uses { F }`, while free row variables, explicit union/subset constraints,
+  `uses F`, while free row variables, explicit union/subset constraints,
   and effect-polymorphic function types remain deferred.
 - **No effect-aware multiple dispatch or coroutine effects.** Blood tests that
   depend on modules, qualified rows, or dispatch on effect rows are outside the

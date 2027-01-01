@@ -455,24 +455,29 @@ struct Parser {
         return copy.tok == T_SEMI || copy.tok == T_ASSIGN || copy.tok == T_LCURLY;
     }
 
-    // Goosy: `uses { Cap, ... }` after a function's result list.
-    bool AtUses() {
-        return lex.tok == T_IDENT && lex.attr == "uses" && lex.PeekTok() == T_LCURLY;
-    }
+    // Goosy: `uses Cap, ...` before a function's result list (and before
+    // `-> ReturnType` in a function type).
+    bool AtUses() { return lex.tok == T_IDENT && lex.attr == "uses"; }
     bool AtProvide() {
         return lex.tok == T_IDENT && lex.attr == "provide" && lex.PeekTok() == T_LCURLY;
     }
+    // Goosy: `provide Cap = Impl, ...` on a function header, before `uses`
+    // and the result type. A name shorthand `provide` is a clause only there.
+    bool AtProvideHeader() { return lex.tok == T_IDENT && lex.attr == "provide"; }
     void ParseUsesList(vector<CapUse> &out, const char *context) {
         lex.Next();
-        Expect(T_LCURLY, context);
-        while (lex.tok != T_RCURLY) {
+        if (lex.tok == T_LCURLY)
+            Error(cat(context, ": write capabilities separated by commas without braces, "
+                      "as `uses Clock, Fs`"));
+        if (lex.tok != T_IDENT && lex.tok != T_COLONCOLON)
+            Error(cat(context, " needs at least one capability"));
+        for (;;) {
             CapUse u;
             u.line = CurLine();
             u.name = ParseQualifiedName(context);
             out.push_back(u);
             if (!IsNext(T_COMMA)) break;
         }
-        Expect(T_RCURLY, context);
     }
     void ParseUsesClause(SFunction *sf) {
         auto start = sf->caps.size();
@@ -495,7 +500,21 @@ struct Parser {
         Expect(T_RCURLY, context);
     }
     void ParseProvideClause(SFunction *sf) {
-        ParseProvideBindings(sf->provides, "provide clause");
+        lex.Next();
+        if (lex.tok == T_LCURLY)
+            Error("a function's provide clause lists bindings without braces: "
+                  "provide Cap = Impl, ...");
+        for (;;) {
+            if (lex.tok != T_IDENT && lex.tok != T_COLONCOLON)
+                Error("provide clause needs a capability binding: provide Cap = Impl");
+            CapProvide p;
+            p.line = CurLine();
+            p.cap = ParseQualifiedName("provide clause");
+            Expect(T_ASSIGN, "provide clause");
+            p.impl = ParseQualifiedName("provide clause");
+            sf->provides.push_back(p);
+            if (!IsNext(T_COMMA)) break;
+        }
     }
 
     // Goosy: local lexical provision `provide { Cap = Impl } { ... }` as a
@@ -1304,6 +1323,20 @@ struct Parser {
                 if (!IsNext(T_COMMA)) break;
             }
             Expect(T_RPAREN, "function declaration");
+            // Goosy: `provide Cap = Impl, ...` before `uses` and result type.
+            if (AtProvideHeader()) {
+                if (sf->isextern)
+                    Error("extern fn cannot have a provide clause: it has no body to scope it");
+                ParseProvideClause(sf);
+                if (AtProvideHeader()) Error("a function has one provide clause");
+                KeepMember(kept);
+            }
+            // Goosy: `uses Cap, ...` before the result type.
+            if (AtUses()) {
+                ParseUsesClause(sf);
+                if (AtUses()) Error("a function has one uses clause");
+                KeepMember(kept);
+            }
             if (IsNext(T_ARROW)) {
                 // Declaration headers take a bare comma-separated return type list.
                 sf->has_rets = true;
@@ -1331,24 +1364,12 @@ struct Parser {
                 if (lex.tok == T_IDENT && lex.attr == "yield")
                     Error("a coro fn's yield type is written before its resume type");
             }
-            // Goosy: `uses { ... }` and `provide { Cap = Impl }` clauses.
-            {
-                auto seenuses = false, seenprovide = false;
-                while (AtUses() || AtProvide()) {
-                    if (AtUses()) {
-                        if (seenuses) Error("a function has one uses clause");
-                        seenuses = true;
-                        ParseUsesClause(sf);
-                    } else {
-                        if (seenprovide) Error("a function has one provide clause");
-                        if (sf->isextern)
-                            Error("extern fn cannot have a provide clause: it has no body to scope it");
-                        seenprovide = true;
-                        ParseProvideClause(sf);
-                    }
-                    KeepMember(kept);
-                }
-            }
+            if (AtUses())
+                Error("a function's uses clause is written before its result type: "
+                      "fn name(params) uses Cap -> Result");
+            if (AtProvideHeader())
+                Error("a function's provide clause is written after its uses clause or result "
+                      "type: fn name(params) provide Cap = Impl uses ... -> Result");
             if (AtRequires()) {
                 sf->clause = ParseClause(sf, false);
                 KeepMember(kept);
@@ -1847,6 +1868,7 @@ struct Parser {
                         if (!IsNext(T_COMMA)) break;
                     }
                     Expect(T_RPAREN, "function type");
+                    if (AtUses()) ParseUsesList(t->fn->caps, "function type uses clause");
                     if (IsNext(T_ARROW)) {
                         // Multiple return types in a function *type* need parens.
                         if (lex.tok == T_LPAREN) Role(R_LIST);
@@ -1860,8 +1882,9 @@ struct Parser {
                             t->fn->rets.push_back(ParseType());
                         }
                     }
-                    if (lex.tok == T_IDENT && lex.attr == "uses" && lex.PeekTok() == T_LCURLY)
-                        ParseUsesList(t->fn->caps, "function type uses clause");
+                    if (AtUses())
+                        Error("a function type's uses clause is written before its result type: "
+                              "fn(...) uses Cap -> Result");
                 }
                 return t;
             }

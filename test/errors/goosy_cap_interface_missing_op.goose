@@ -4,6 +4,6 @@ cap Clock {
 }
 
 fn MockClock::tick() -> u64 { return 2; }
-fn f() -> u64 provide { Clock = MockClock } { return 0; }
+fn f() provide Clock = MockClock -> u64 { return 0; }
 
 fn main() {}

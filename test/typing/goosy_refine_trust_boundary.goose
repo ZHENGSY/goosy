@@ -7,12 +7,12 @@ cap Source {
     fn read() -> PositiveInt;
 }
 
-fn Source::read() -> PositiveInt uses { Source } {
+fn Source::read() uses Source -> PositiveInt {
     var runtime_value: i32 = -1;
     return runtime_value; // accepted: refinements check compile-time constants only
 }
 
-fn main() uses { Source } {
+fn main() uses Source {
     let x: PositiveInt = Source::read();
     print(x, "\n");
 }

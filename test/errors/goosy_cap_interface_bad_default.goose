@@ -3,6 +3,6 @@ cap Clock {
     fn now() -> u64;
 }
 
-fn Clock::now() -> i8 uses { Clock } { return 1; }
+fn Clock::now() uses Clock -> i8 { return 1; }
 
 fn main() {}

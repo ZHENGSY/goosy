@@ -8,10 +8,10 @@ import std;
 cap Host;
 cap Http;
 
-fn Host::origin() -> u8[:] uses { Host } { return "live://"; }
+fn Host::origin() uses Host -> u8[:] { return "live://"; }
 fn MockHost::origin() -> u8[:] { return "http://localhost:8080"; }
 
-fn Http::get(base: u8[:], path: u8[:]) -> u64 uses { Http } {
+fn Http::get(base: u8[:], path: u8[:]) uses Http -> u64 {
     return 200 + (base.len as u64) + (path.len as u64);
 }
 
@@ -19,19 +19,19 @@ fn MockHttp::get(base: u8[:], path: u8[:]) -> u64 {
     return 100 + (base.len as u64) + (path.len as u64);
 }
 
-fn live_route(path: u8[:]) -> u64 uses { Host, Http } {
+fn live_route(path: u8[:]) uses Host, Http -> u64 {
     return Http::get(Host::origin(), path);
 }
 
 // Outer provide chooses the host; the nested helper's provide chooses Http.
-fn mock_routes() -> u64 uses { Http } provide { Host = MockHost } {
-    fn route(path: u8[:]) -> u64 uses { Host, Http } provide { Http = MockHttp } {
+fn mock_routes() provide Host = MockHost uses Http -> u64 {
+    fn route(path: u8[:]) provide Http = MockHttp uses Host, Http -> u64 {
         return Http::get(Host::origin(), path);
     }
     return route("/1") + route("/healthz");
 }
 
-fn main() uses { Host, Http } {
+fn main() uses Host, Http {
     print("live: ", live_route("/1"));
     print("nested mock: ", mock_routes());
 }
