@@ -1,15 +1,18 @@
-<?xml version="1.0" standalone="no"?>
-<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 20010904//EN"
- "http://www.w3.org/TR/2001/REC-SVG-20010904/DTD/svg10.dtd">
-<svg version="1.0" xmlns="http://www.w3.org/2000/svg"
- width="1615.000000pt" height="768.000000pt" viewBox="0 0 1615.000000 768.000000"
- preserveAspectRatio="xMidYMid meet">
-<metadata>
-Created by potrace 1.16, written by Peter Selinger 2001-2019
-</metadata>
-<g transform="translate(0.000000,768.000000) scale(0.100000,-0.100000)"
-fill="#ffffff" stroke="none">
-<path d="M2585 6919 c-217 -29 -438 -135 -592 -282 l-63 -60 0 -594 c0 -326 2
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1615" height="768" viewBox="0 0 1615 768" preserveAspectRatio="xMidYMid meet">
+  <title>Goose with aero cycling helmet (white foreground)</title>
+  <defs>
+    <mask id="goose_helmet_cuts" maskUnits="userSpaceOnUse" x="0" y="0" width="1615" height="768">
+      <rect x="0" y="0" width="1615" height="768" fill="white"/>
+      <g transform="translate(0.000000,768.000000) scale(0.100000,-0.100000)" fill="black" stroke="none">
+    <path d="M1780 6620 C2350 6920 3500 6680 4350 5720 L4350 5650 C3500 6610 2350 6850 1780 6550 Z"/>
+    <path d="M2260 7040 C2840 7240 3520 7060 4180 6640 L4080 6470 C3480 6870 2860 7040 2320 6840 Z"/>
+      </g>
+    </mask>
+  </defs>
+  <g mask="url(#goose_helmet_cuts)">
+    <g transform="translate(0.000000,768.000000) scale(0.100000,-0.100000)" fill="#ffffff" stroke="none">
+      <path d="M2585 6919 c-217 -29 -438 -135 -592 -282 l-63 -60 0 -594 c0 -326 2
 -593 4 -593 1 0 54 -13 117 -29 174 -45 300 -61 574 -71 144 -5 290 -16 345
 -26 341 -59 635 -236 907 -546 293 -333 530 -727 880 -1463 466 -978 509
 -1059 697 -1309 593 -789 1539 -1250 2611 -1272 l230 -5 -135 68 c-150 76
@@ -34,8 +37,13 @@ fill="#ffffff" stroke="none">
 -103 -36 -305 -112 -448 -169 -417 -165 -477 -180 -745 -180 -149 0 -200 4
 -260 19 -254 64 -465 190 -680 406 -136 136 -227 253 -431 551 -351 514 -502
 723 -713 988 -524 658 -962 994 -1410 1086 -99 20 -279 27 -371 14z"/>
-<path d="M1420 6094 c-140 -63 -352 -158 -470 -211 -118 -52 -232 -104 -253
+      <path d="M1420 6094 c-140 -63 -352 -158 -470 -211 -118 -52 -232 -104 -253
 -115 -53 -27 -77 -70 -77 -140 l0 -58 318 0 c174 0 415 3 535 7 l217 6 0 314
 c0 172 -3 313 -7 313 -5 0 -123 -52 -263 -116z"/>
-</g>
+      <path d="M1640 6640 C1720 6920 1980 7220 2400 7340 C2920 7500 3520 7360 3960 7000 C4620 6560 5360 6030 6260 5660 C6800 5460 7260 5360 7580 5320 C7600 5320 7580 5280 7540 5280 C6800 5180 5900 5220 5100 5440 C4780 5530 4520 5630 4350 5720 C3500 6680 2350 6920 1780 6620 C1720 6600 1680 6600 1640 6640 Z"/>
+    </g>
+  </g>
+  <g transform="translate(0.000000,768.000000) scale(0.100000,-0.100000)" stroke="none">
+    <path d="M2240 6350 C2240 6438.37 2311.63 6510 2400 6510 C2488.37 6510 2560 6438.37 2560 6350 C2560 6261.63 2488.37 6190 2400 6190 C2311.63 6190 2240 6261.63 2240 6350 Z" fill="#0c0d0d"/>
+  </g>
 </svg>
