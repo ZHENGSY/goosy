@@ -39,7 +39,7 @@ async function run() {
     const doc = await vscode.workspace.openTextDocument(main);
     assert.equal(doc.languageId, 'goosy');
     await vscode.window.showTextDocument(doc);
-    const extension = vscode.extensions.getExtension('aardappel.goose-language');
+    const extension = vscode.extensions.getExtension('ZHENGSY.goosy-language');
     assert.ok(extension);
     await extension.activate();
     await vscode.commands.executeCommand('goosy.check');
