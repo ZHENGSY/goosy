@@ -10,7 +10,7 @@ const { compilerPath } = require('../src/config');
 const { probe } = require('../src/client');
 
 const root = path.resolve(__dirname, '../..');
-const compiler = process.env.GOOSE_TEST_COMPILER || compilerPath('', root);
+const compiler = process.env.GOOSY_TEST_COMPILER || compilerPath('', root);
 const available = fs.existsSync(compiler);
 
 // A file URI as VS Code spells one: the drive letter in lower case, and
@@ -85,9 +85,9 @@ class Client {
 }
 
 test('the real language server publishes diagnostics as the text changes and answers a hover', async t => {
-    if (!available) { t.skip('Build Goose or set GOOSE_TEST_COMPILER to run language server tests.'); return; }
-    if (!await probe(compiler, root)) { t.skip(`${compiler} serves no language server (goose lsp --probe).`); return; }
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'goose vscode lsp '));
+    if (!available) { t.skip('Build Goosy or set GOOSY_TEST_COMPILER to run language server tests.'); return; }
+    if (!await probe(compiler, root)) { t.skip(`${compiler} serves no language server (goosy lsp --probe).`); return; }
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'goosy vscode lsp '));
     const client = new Client(compiler, dir);
     try {
         const main = path.join(dir, 'main.goose');
@@ -97,7 +97,7 @@ test('the real language server publishes diagnostics as the text changes and ans
         const capabilities = await client.request('initialize', { processId: process.pid, rootUri: uriOf(dir), capabilities: {}, initializationOptions: { entryFiles: [main], stdlib: '' } });
         assert.ok(capabilities.capabilities.hoverProvider);
         client.send('initialized', {}, false);
-        client.send('textDocument/didOpen', { textDocument: { uri, languageId: 'goose', version: 1, text } }, false);
+        client.send('textDocument/didOpen', { textDocument: { uri, languageId: 'goosy', version: 1, text } }, false);
         assert.deepEqual(await client.diagnostics(uri, () => true), []);
         const hover = await client.request('textDocument/hover', { textDocument: { uri }, position: { line: 2, character: 18 } });
         assert.ok(hover.contents.value.includes('fn twice(x: i64) -> i64'), hover.contents.value);

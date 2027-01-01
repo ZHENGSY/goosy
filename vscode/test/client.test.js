@@ -9,8 +9,8 @@ test('probe reads the protocol version a server prints, and nothing from a compi
     const spawn = (command, args, options, callback) => {
         assert.deepEqual(args, ['lsp', '--probe']);
         assert.equal(options.cwd, 'work');
-        if (command === 'new') callback(null, 'goose lsp 3.17\n', '');
-        else if (command === 'old') callback(Object.assign(new Error('exit 1'), { code: 1 }), '', 'goose: unknown option lsp\n');
+        if (command === 'new') callback(null, 'goosy lsp 3.17\n', '');
+        else if (command === 'old') callback(Object.assign(new Error('exit 1'), { code: 1 }), '', 'goosy: unknown option lsp\n');
         else callback(Object.assign(new Error('missing'), { code: 'ENOENT' }), '', '');
     };
     assert.equal(await probe('new', 'work', spawn), '3.17');
@@ -36,20 +36,20 @@ test('serverSetup takes the first folder\'s compiler and stdlib and every folder
     const a = { uri: { fsPath: path.resolve('a') } };
     const b = { uri: { fsPath: path.resolve('b') } };
     const values = new Map([
-        [a.uri, { compilerPath: 'tools/goose', stdlibPath: '${workspaceFolder}/lib', entryFile: 'main.goose' }],
+        [a.uri, { compilerPath: 'tools/goosy', stdlibPath: '${workspaceFolder}/lib', entryFile: 'main.goose' }],
         [b.uri, { entryFile: 'src/app.goose' }]
     ]);
     const setup = serverSetup(fakeVscode({ folders: [a, b], values }));
     assert.equal(setup.enabled, true);
     assert.equal(setup.cwd, a.uri.fsPath);
-    assert.equal(setup.compiler, path.resolve('a', 'tools/goose'));
+    assert.equal(setup.compiler, path.resolve('a', 'tools/goosy'));
     assert.equal(setup.stdlib, path.resolve('a', 'lib'));
     assert.deepEqual(setup.entryFiles, [path.resolve('a', 'main.goose'), path.resolve('b', 'src/app.goose')]);
     assert.deepEqual(setup.args, ['lsp', '--stdlib', path.resolve('a', 'lib')]);
 });
 
-test('without a folder, the open Goose file\'s directory is the working directory', () => {
-    const doc = { languageId: 'goose', uri: { scheme: 'file', fsPath: path.resolve('one', 'prog.goose') } };
+test('without a folder, the open Goosy file\'s directory is the working directory', () => {
+    const doc = { languageId: 'goosy', uri: { scheme: 'file', fsPath: path.resolve('one', 'prog.goose') } };
     const values = new Map([[doc.uri, { useLanguageServer: false }]]);
     const setup = serverSetup(fakeVscode({ folders: undefined, documents: [doc], active: doc, values }));
     assert.equal(setup.cwd, path.resolve('one'));
@@ -59,19 +59,19 @@ test('without a folder, the open Goose file\'s directory is the working director
     assert.equal(setup.compiler, 'goosy');
 });
 
-test('createClient starts goose lsp on stdio with the entry files and the commands lenses may name as initialization options', () => {
+test('createClient starts goosy lsp on stdio with the entry files and the commands lenses may name as initialization options', () => {
     let seen;
     class LanguageClient {
         constructor(id, name, server, client) { seen = { id, name, server, client }; }
     }
-    const output = { name: 'Goose' };
+    const output = { name: 'Goosy' };
     const watcher = { kind: 'watcher' };
-    const setup = { compiler: 'C:/t/goose.exe', args: ['lsp'], cwd: 'C:/w', entryFiles: ['C:/w/main.goose'], stdlib: '' };
+    const setup = { compiler: 'C:/t/goosy.exe', args: ['lsp'], cwd: 'C:/w', entryFiles: ['C:/w/main.goose'], stdlib: '' };
     createClient({ LanguageClient, TransportKind: { stdio: 'stdio' } }, setup, output, watcher);
-    assert.equal(seen.id, 'goose');
-    assert.deepEqual(seen.server, { command: 'C:/t/goose.exe', args: ['lsp'], transport: 'stdio', options: { cwd: 'C:/w' } });
-    assert.deepEqual(seen.client.documentSelector, [{ language: 'goose', scheme: 'file' }]);
-    assert.deepEqual(seen.client.initializationOptions, { entryFiles: ['C:/w/main.goose'], stdlib: '', commands: ['goose.run', 'goose.showInstantiations'] });
+    assert.equal(seen.id, 'goosy');
+    assert.deepEqual(seen.server, { command: 'C:/t/goosy.exe', args: ['lsp'], transport: 'stdio', options: { cwd: 'C:/w' } });
+    assert.deepEqual(seen.client.documentSelector, [{ language: 'goosy', scheme: 'file' }]);
+    assert.deepEqual(seen.client.initializationOptions, { entryFiles: ['C:/w/main.goose'], stdlib: '', commands: ['goosy.run', 'goosy.showInstantiations'] });
     assert.equal(seen.client.outputChannel, output);
     assert.equal(seen.client.synchronize.fileEvents, watcher);
 });

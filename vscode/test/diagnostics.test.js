@@ -102,7 +102,7 @@ const failed = Object.assign(new Error('Command failed'), { code: 1 });
 const fakeConfig = (name, stdlib = '') => ({ compiler: path.resolve('fake', name), cwd: path.resolve('fake'), file: 'main.goose', stdlib, timeout: 1000 });
 
 test('a compiler without --diagnostics json is probed once, then checked in text mode', async () => {
-    const config = fakeConfig('old-goose');
+    const config = fakeConfig('old-goosy');
     const old = fakeCompiler(args => args.includes('--diagnostics')
         ? { error: failed, stderr: 'unknown option: --diagnostics\n' }
         : { error: failed, stdout: 'parsed ok: 1 top-level declarations, 1 file(s)\n', stderr: 'main.goose:1: error: bad\n' });
@@ -118,7 +118,7 @@ test('a compiler without --diagnostics json is probed once, then checked in text
 });
 
 test('a compiler with --diagnostics json gives the diagnostics as data, and their text as the output', async () => {
-    const config = fakeConfig('new-goose', path.resolve('fake', 'stdlib'));
+    const config = fakeConfig('new-goosy', path.resolve('fake', 'stdlib'));
     const modern = fakeCompiler(() => ({
         error: failed, stderr: 'parsed ok: 1 top-level declarations, 1 file(s)\n',
         stdout: '[\n  {"severity": "error", "message": "bad", "file": "main.goose", "line": 1, "col": 1, "endLine": 1, "endCol": 4, "text": "main.goose:1: error: bad\\nbad\\n^"}\n]\n'
@@ -131,7 +131,7 @@ test('a compiler with --diagnostics json gives the diagnostics as data, and thei
     assert.equal(result.diagnostics[0].endCol, 4);
     assert.equal(result.output, 'parsed ok: 1 top-level declarations, 1 file(s)\nmain.goose:1: error: bad\nbad\n^');
     const unlocated = fakeCompiler(() => ({ error: failed, stdout: '[\n  {"severity": "error", "message": "cannot open file: main.goose", "text": "cannot open file: main.goose"}\n]\n' }));
-    const missing = await runCompiler(fakeConfig('new-goose'), unlocated.spawn).promise;
+    const missing = await runCompiler(fakeConfig('new-goosy'), unlocated.spawn).promise;
     assert.deepEqual(await parseJsonDiagnostics(missing.diagnostics, config.cwd, () => undefined), []);
     assert.equal(failureMessage(missing.output), 'cannot open file: main.goose');
 });
@@ -139,11 +139,11 @@ test('a compiler with --diagnostics json gives the diagnostics as data, and thei
 test('a check that did not run, or failed without rejecting the flag, is not remembered as text-only', async () => {
     const notFound = Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' });
     const absent = fakeCompiler(() => ({ error: notFound }));
-    const result = await runCompiler(fakeConfig('no-goose'), absent.spawn).promise;
+    const result = await runCompiler(fakeConfig('no-goosy'), absent.spawn).promise;
     assert.equal(result.error, notFound);
     assert.equal(absent.calls.length, 1, 'a compiler that is not found is not run again in text mode');
     const crashing = fakeCompiler(() => ({ error: failed, stderr: 'assertion failed\n' }));
-    for (let i = 0; i < 2; i++) await runCompiler(fakeConfig('crashing-goose'), crashing.spawn).promise;
+    for (let i = 0; i < 2; i++) await runCompiler(fakeConfig('crashing-goosy'), crashing.spawn).promise;
     assert.deepEqual(crashing.calls.map(args => args.length), [4, 2, 4, 2], 'each check probes the flag again, then runs in text mode');
 });
 

@@ -1,0 +1,24 @@
+id = "goosy"
+name = "Goosy"
+version = "0.3.0"
+schema_version = 1
+description = "Goosy language support: syntax highlighting, the Goosy language server (diagnostics, hover, go to definition, references, rename, symbols, completion, signature help, inlay hints, folding, formatting), snippets and run tasks. Includes capabilities (`cap`, `uses Cap, ... -> T`, header `provide Cap = Impl`, local `provide { ... } { ... }`), scalar refinements (`where`) and namespaced capability providers (`ns::Cap::fn`)."
+authors = ["Simon Zheng"]
+repository = "https://github.com/ZHENGSY/goosy"
+
+snippets = ["./snippets/goosy.json"]
+
+[language_servers.goosy]
+name = "Goosy LSP"
+languages = ["Goosy"]
+
+[grammars.goosy]
+# The grammar lives in the Goosy compiler repository (`tree-sitter/`), with
+# the Goosy extensions (canonical `uses Cap, ... -> T`, header
+# `provide Cap = Impl`, local `provide { ... } { ... }`, `cap`/`where`, chained
+# qualified names). `tree-sitter/src/parser.c` is checked in, so Zed's grammar
+# loader can clone that tree and compile the parser at `path` without running
+# the tree-sitter CLI.
+repository = "https://github.com/ZHENGSY/goosy"
+rev = "656e167cdf3814c120df9d3a13eb472e697482d9"
+path = "tree-sitter"

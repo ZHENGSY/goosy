@@ -97,6 +97,7 @@ def parse_repository(ts):
     """Parses every .goose file; returns the ones that should have parsed but did not."""
     files = sorted(p for p in ROOT.rglob("*.goose")
                    if not any(part.startswith(".") or part.startswith("build") or part == "node_modules"
+                              or part in ("grammars", "target")
                               for part in p.relative_to(ROOT).parts))
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".txt", delete=False) as f:
         f.write("\n".join(str(p) for p in files))

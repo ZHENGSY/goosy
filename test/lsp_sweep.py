@@ -1,4 +1,4 @@
-"""A robustness and latency sweep of `goose lsp` (docs/testing.md)
+"""A robustness and latency sweep of `goosy lsp` (docs/testing.md)
 over the repository's Goose programs: every sample, the goose_in_goose
 bootstrap, every stdlib module, every positive fixture, and every errors/ and
 errors_tc/ fixture, each opened as a root of its own. For each, the sweep
@@ -206,7 +206,7 @@ class Hang(Exception):
 
 
 class Server:
-    """One `goose lsp`, with a thread reading its messages so that a reply
+    """One `goosy lsp`, with a thread reading its messages so that a reply
     can be waited for with a timeout."""
 
     def __init__(self, exe, cwd, env, errpath):
@@ -369,7 +369,7 @@ def server():
     STATE["server"] = s
     s.request("initialize", {"processId": None, "rootUri": uri_of(REPO),
                              "capabilities": {"workspace": {"codeLens": {"refreshSupport": True}}},
-                             "initializationOptions": {"commands": ["goose.run", "goose.showInstantiations"]}},
+                             "initializationOptions": {"commands": ["goosy.run", "goosy.showInstantiations"]}},
               timeout=STATE["options"]["hang"])
     s.send("initialized", {}, request=False)
     return s

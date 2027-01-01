@@ -34,6 +34,14 @@ reusable[] var pool: Pair<i64>[>..] = [];
     assert.ok(source.slice(result[5].rangeStart, result[5].rangeEnd).endsWith('\n}'));
 });
 
+
+test('Goosy capability declarations appear in the fallback outline', () => {
+    const source = 'cap Clock;\ncap Io { fn now() -> u64; }\n';
+    const result = declarations(source);
+    assert.deepEqual(result.map(item => item.name), ['Clock', 'Io']);
+    assert.equal(result[0].kind, 'Interface');
+});
+
 test('outline and imports skip """ strings, which may span lines', () => {
     const source = `let shader = """
     struct Hidden {
@@ -78,13 +86,13 @@ test('compiler arguments are separate, check cannot accidentally run or emit C',
     assert.deepEqual(argumentsFor('generateC', config), ['--stdlib', config.stdlib, '-o', 'output.c', config.file]);
     assert.deepEqual(argumentsFor('build', config), ['build', '--stdlib', config.stdlib, config.file]);
     assert.throws(() => argumentsFor('unknown', config));
-    assert.equal(compilerPath('custom-goose', process.cwd()), 'custom-goose');
-    assert.equal(compilerPath('${workspaceFolder}/a b/goose', process.cwd()), path.join(process.cwd(), 'a b', 'goose'));
+    assert.equal(compilerPath('custom-goosy', process.cwd()), 'custom-goosy');
+    assert.equal(compilerPath('${workspaceFolder}/a b/goosy', process.cwd()), path.join(process.cwd(), 'a b', 'goosy'));
 });
 
 test('stdlib search preserves compiler precedence', () => {
     const cwd = path.resolve('project');
-    const config = { cwd, compiler: path.join(cwd, 'build', 'Release', 'goose'), stdlib: path.join(cwd, 'custom') };
+    const config = { cwd, compiler: path.join(cwd, 'build', 'Release', 'goosy'), stdlib: path.join(cwd, 'custom') };
     assert.deepEqual(stdlibDirectories(config, { GOOSE_STDLIB: 'env-lib' }).slice(0, 5), [
         path.join(cwd, 'custom'), path.join(cwd, 'env-lib'),
         path.join(cwd, 'build', 'Release', 'stdlib'), path.join(cwd, 'build', 'stdlib'), path.join(cwd, 'stdlib')
@@ -92,12 +100,12 @@ test('stdlib search preserves compiler precedence', () => {
 });
 
 test('fallback import links find the standard library in a relocated install', t => {
-    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'goose vscode install ')));
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'goosy vscode install ')));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     const cwd = path.join(root, 'project');
     const prefix = path.join(root, 'relocated prefix');
     const bin = path.join(prefix, 'bin');
-    const executable = path.join(bin, process.platform === 'win32' ? 'goose.exe' : 'goose');
+    const executable = path.join(bin, process.platform === 'win32' ? 'goosy.exe' : 'goosy');
     const installed = path.join(prefix, 'share', 'goose', 'stdlib');
     const sourceTree = path.join(prefix, 'stdlib');
     const alongside = path.join(bin, 'stdlib');
@@ -123,14 +131,14 @@ test('fallback import links find the standard library in a relocated install', t
     addModule(installed);
     addModule(workspaceLib);
     assert.equal(resolve(config, {}), moduleFile(installed));
-    const viaPath = { ...config, compiler: 'goose' };
+    const viaPath = { ...config, compiler: 'goosy' };
     assert.equal(resolve(viaPath, { PATH: bin }), moduleFile(installed));
     assert.equal(resolve(viaPath, { PATH: path.relative(cwd, bin) }), moduleFile(installed));
     const shadow = path.join(root, 'shadow');
     fs.mkdirSync(path.join(shadow, path.basename(executable)), { recursive: true });
     assert.equal(resolve(viaPath, { PATH: [shadow, bin].join(path.delimiter) }), moduleFile(installed));
     if (process.platform !== 'win32') {
-        const link = path.join(root, 'path', 'goose');
+        const link = path.join(root, 'path', 'goosy');
         fs.mkdirSync(path.dirname(link));
         fs.symlinkSync(executable, link);
         assert.equal(resolve(viaPath, { PATH: path.dirname(link) }), moduleFile(installed));
@@ -146,7 +154,7 @@ test('fallback import links find the standard library in a relocated install', t
     assert.equal(resolve(config, { GOOSE_STDLIB: 'env-lib' }), moduleFile(custom));
 });
 
-test('all repository Goose sources can be scanned with valid ranges', () => {
+test('all repository Goosy sources can be scanned with valid ranges', () => {
     const root = path.resolve(__dirname, '../..');
     let files = 0;
     function visit(dir) {

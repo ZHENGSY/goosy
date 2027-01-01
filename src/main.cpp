@@ -1027,7 +1027,7 @@ lenses, and formatting as goosy format does. It analyzes the programs whose entr
 (the initializationOptions' entryFiles, with the standard library's
 directory as stdlib) and every open file none of them imports; the
 initializationOptions' commands are the client's own commands a code lens
-may name (goose.run, goose.showInstantiations). It fetches nothing: a
+may name (goosy.run, goosy.showInstantiations). It fetches nothing: a
 package not fetched is an error at its import, which goosy fetch resolves.
 
 Options:

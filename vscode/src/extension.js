@@ -7,22 +7,22 @@ const { parseDiagnostics, parseJsonDiagnostics, failureMessage, runCompiler, Che
 const { declarations, imports, importCandidates } = require('./language');
 const { probe, serverSetup, createClient } = require('./client');
 
-const isGoose = doc => doc.languageId === 'goose' && doc.uri.scheme === 'file';
+const isGoosy = doc => doc.languageId === 'goosy' && doc.uri.scheme === 'file';
 
 // What deactivation stops: the language server of the window, if one runs.
 let stopOnDeactivate = async () => {};
 
 async function activate(context) {
-    const diagnostics = vscode.languages.createDiagnosticCollection('goose');
-    const output = vscode.window.createOutputChannel('Goose');
+    const diagnostics = vscode.languages.createDiagnosticCollection('goosy');
+    const output = vscode.window.createOutputChannel('Goosy');
     let disposed = false;
     let publication = 0;
     let reportedFailure = '';
 
     // The extension runs in one of two modes. With a compiler that serves an
-    // editor (`goose lsp`), the language server analyzes the programs as they
+    // editor (`goosy lsp`), the language server analyzes the programs as they
     // are edited and answers the editor's queries; otherwise, and in an
-    // untrusted workspace, the saved files are checked with `goose check`
+    // untrusted workspace, the saved files are checked with `goosy check`
     // (the check-on-save mode: the queue, the outline and the import links
     // below). `server` is the language server's state: off, starting or
     // running, with the setup it was started for.
@@ -37,54 +37,54 @@ async function activate(context) {
     // the server: the errors it reports, over every file. Without: the last
     // check, marked stale once sources change, with a spinner while a new
     // check runs. Another entry's results never stand in for it.
-    const checkStatus = vscode.window.createStatusBarItem('goose.check', vscode.StatusBarAlignment.Left, 4);
-    checkStatus.name = 'Goose: Check';
+    const checkStatus = vscode.window.createStatusBarItem('goosy.check', vscode.StatusBarAlignment.Left, 4);
+    checkStatus.name = 'Goosy: Check';
     function updateCheckStatus() {
         const doc = vscode.window.activeTextEditor?.document;
-        if (!vscode.workspace.isTrusted || doc?.languageId !== 'goose') { checkStatus.hide(); return; }
-        checkStatus.command = 'goose.showOutput';
+        if (!vscode.workspace.isTrusted || doc?.languageId !== 'goosy') { checkStatus.hide(); return; }
+        checkStatus.command = 'goosy.showOutput';
         checkStatus.backgroundColor = undefined;
         if (server.status !== 'off') {
             if (server.status === 'starting') {
-                checkStatus.text = '$(sync~spin) Goose: Starting';
-                checkStatus.tooltip = 'Starting the Goose language server.';
+                checkStatus.text = '$(sync~spin) Goosy: Starting';
+                checkStatus.tooltip = 'Starting the Goosy language server.';
             } else {
                 let errors = 0;
                 for (const [, items] of vscode.languages.getDiagnostics()) {
-                    errors += items.filter(item => item.source === 'goose' && item.severity === vscode.DiagnosticSeverity.Error).length;
+                    errors += items.filter(item => item.source === 'goosy' && item.severity === vscode.DiagnosticSeverity.Error).length;
                 }
                 if (errors) {
-                    checkStatus.text = `$(error) Goose: ${errors} error${errors === 1 ? '' : 's'}`;
-                    checkStatus.tooltip = 'The Goose language server reports errors. Click to open Problems.';
+                    checkStatus.text = `$(error) Goosy: ${errors} error${errors === 1 ? '' : 's'}`;
+                    checkStatus.tooltip = 'The Goosy language server reports errors. Click to open Problems.';
                     checkStatus.command = 'workbench.actions.view.problems';
                 } else {
-                    checkStatus.text = '$(check) Goose';
-                    checkStatus.tooltip = 'The Goose language server reports no errors. Click to open the Goose output.';
+                    checkStatus.text = '$(check) Goosy';
+                    checkStatus.tooltip = 'The Goosy language server reports no errors. Click to open the Goosy output.';
                 }
             }
             checkStatus.show();
             return;
         }
-        const config = isGoose(doc) ? settings(vscode, doc.uri) : undefined;
+        const config = isGoosy(doc) ? settings(vscode, doc.uri) : undefined;
         const running = config && queue.jobs.has(config.file);
         const last = config && checked.get(config.file);
         if (running) {
-            checkStatus.text = '$(sync~spin) Goose: Checking';
+            checkStatus.text = '$(sync~spin) Goosy: Checking';
             checkStatus.tooltip = last && !last.stale ? 'Checking again.' : 'Checking the saved files.';
         } else if (!last) {
-            checkStatus.text = '$(circle-outline) Goose';
-            checkStatus.tooltip = config?.checkOnSave ? 'Not checked yet. Save to check.' : 'Not checked yet. Run Goose: Check Program to check.';
+            checkStatus.text = '$(circle-outline) Goosy';
+            checkStatus.tooltip = config?.checkOnSave ? 'Not checked yet. Save to check.' : 'Not checked yet. Run Goosy: Check Program to check.';
         } else if (last.problem) {
-            checkStatus.text = `$(warning) Goose: ${last.problem.title}`;
-            checkStatus.tooltip = `${last.problem.message.split('\n').slice(0, 6).join('\n')}\n\nClick to open the Goose output.`;
+            checkStatus.text = `$(warning) Goosy: ${last.problem.title}`;
+            checkStatus.tooltip = `${last.problem.message.split('\n').slice(0, 6).join('\n')}\n\nClick to open the Goosy output.`;
             checkStatus.backgroundColor = new vscode.ThemeColor('statusBarItem.warningBackground');
         } else if (last.errors > 0) {
-            checkStatus.text = `$(error) Goose: ${last.errors} error${last.errors === 1 ? '' : 's'}`;
-            checkStatus.tooltip = 'The last Goose check found errors. Click to open Problems.';
+            checkStatus.text = `$(error) Goosy: ${last.errors} error${last.errors === 1 ? '' : 's'}`;
+            checkStatus.tooltip = 'The last Goosy check found errors. Click to open Problems.';
             checkStatus.command = 'workbench.actions.view.problems';
         } else {
-            checkStatus.text = '$(check) Goose';
-            checkStatus.tooltip = 'The last Goose check found no errors. Click to open the Goose output.';
+            checkStatus.text = '$(check) Goosy';
+            checkStatus.tooltip = 'The last Goosy check found no errors. Click to open the Goosy output.';
         }
         if (last?.stale && !running) {
             checkStatus.text += ' (stale)';
@@ -123,11 +123,11 @@ async function activate(context) {
             output.appendLine(error.message);
             const missing = error.code === 'ENOENT';
             const message = missing
-                ? `Goose compiler not found: ${config.compiler}. Set goose.compilerPath to the executable.`
-                : error.killed ? `Goose check exceeded ${config.timeout} ms or was terminated.`
+                ? `Goosy compiler not found: ${config.compiler}. Set goosy.compilerPath to the executable.`
+                : error.killed ? `Goosy check exceeded ${config.timeout} ms or was terminated.`
                 : failureMessage(text) || error.message;
             problem = { message, title: missing ? 'Compiler Not Found' : error.killed ? 'Check Timed Out' : 'Check Failed' };
-            parsed.push({ file: config.file, line: 0, column: 0, empty: true, severity: 'warning', message: `Goose check failed: ${message}`, related: [] });
+            parsed.push({ file: config.file, line: 0, column: 0, empty: true, severity: 'warning', message: `Goosy check failed: ${message}`, related: [] });
             if (missing && reportedFailure !== message) {
                 reportedFailure = message;
                 void vscode.window.showWarningMessage(message);
@@ -153,7 +153,7 @@ async function activate(context) {
             }
             const diagnostic = new vscode.Diagnostic(range, item.message,
                 item.severity === 'warning' ? vscode.DiagnosticSeverity.Warning : vscode.DiagnosticSeverity.Error);
-            diagnostic.source = 'Goose';
+            diagnostic.source = 'Goosy';
             diagnostic.relatedInformation = item.related.map(frame => new vscode.DiagnosticRelatedInformation(
                 new vscode.Location(vscode.Uri.file(frame.file), new vscode.Range(frame.line, frame.column ?? 0, frame.line, frame.column ?? 0)), frame.message));
             const entry = files.get(item.file) || [];
@@ -195,10 +195,10 @@ async function activate(context) {
         void publish(results).catch(error => output.appendLine(`Diagnostics: ${error.message}`));
     });
     const cwdOf = doc => settings(vscode, doc.uri).cwd;
-    const dirtyIn = cwd => vscode.workspace.textDocuments.some(doc => isGoose(doc) && doc.isDirty && cwdOf(doc) === cwd);
+    const dirtyIn = cwd => vscode.workspace.textDocuments.some(doc => isGoosy(doc) && doc.isDirty && cwdOf(doc) === cwd);
 
     function check(doc) {
-        if (disposed || !fallback || !vscode.workspace.isTrusted || !isGoose(doc) || doc.isDirty) return;
+        if (disposed || !fallback || !vscode.workspace.isTrusted || !isGoosy(doc) || doc.isDirty) return;
         const config = settings(vscode, doc.uri);
         if (config.checkOnSave && !dirtyIn(config.cwd)) void queue.schedule(config);
     }
@@ -209,7 +209,7 @@ async function activate(context) {
         if (!fallback) return;
         const entries = new Map();
         for (const doc of vscode.workspace.textDocuments) {
-            if (!isGoose(doc)) continue;
+            if (!isGoosy(doc)) continue;
             const config = settings(vscode, doc.uri);
             if (config.checkOnSave && !entries.has(config.file)) entries.set(config.file, { doc, cwd: config.cwd });
         }
@@ -242,14 +242,14 @@ async function activate(context) {
             refresh(cwd);
         };
         fallback = vscode.Disposable.from(
-            vscode.languages.registerDocumentSymbolProvider([{ language: 'goose', scheme: 'file' }, { language: 'goose', scheme: 'untitled' }], {
+            vscode.languages.registerDocumentSymbolProvider([{ language: 'goosy', scheme: 'file' }, { language: 'goosy', scheme: 'untitled' }], {
                 provideDocumentSymbols(doc) {
                     return declarations(doc.getText()).map(item => new vscode.DocumentSymbol(item.name, item.detail,
                         vscode.SymbolKind[item.kind], new vscode.Range(doc.positionAt(item.rangeStart), doc.positionAt(item.rangeEnd)),
                         new vscode.Range(doc.positionAt(item.start), doc.positionAt(item.end))));
                 }
             }),
-            vscode.languages.registerDocumentLinkProvider({ language: 'goose', scheme: 'file' }, {
+            vscode.languages.registerDocumentLinkProvider({ language: 'goosy', scheme: 'file' }, {
                 async provideDocumentLinks(doc, token) {
                     const config = settings(vscode, doc.uri);
                     const dirs = stdlibDirectories(config);
@@ -262,7 +262,7 @@ async function activate(context) {
                                 const stat = await vscode.workspace.fs.stat(uri);
                                 if (!(stat.type & vscode.FileType.File)) continue;
                                 const link = new vscode.DocumentLink(new vscode.Range(doc.positionAt(item.start), doc.positionAt(item.end)), uri);
-                                link.tooltip = 'Open Goose module';
+                                link.tooltip = 'Open Goosy module';
                                 links.push(link);
                                 break;
                             } catch { /* Try the next location, as the compiler does. */ }
@@ -273,13 +273,13 @@ async function activate(context) {
             }),
             vscode.workspace.onDidOpenTextDocument(check),
             vscode.workspace.onDidSaveTextDocument(doc => {
-                if (isGoose(doc)) refresh(cwdOf(doc));
+                if (isGoosy(doc)) refresh(cwdOf(doc));
             }),
             vscode.workspace.onDidChangeTextDocument(event => {
-                if (isGoose(event.document) && event.contentChanges.length) queue.stale(cwdOf(event.document));
+                if (isGoosy(event.document) && event.contentChanges.length) queue.stale(cwdOf(event.document));
             }),
             vscode.workspace.onDidCloseTextDocument(doc => {
-                if (isGoose(doc)) refresh(cwdOf(doc));
+                if (isGoosy(doc)) refresh(cwdOf(doc));
             }),
             watcher, watcher.onDidCreate(changedOnDisk), watcher.onDidChange(changedOnDisk), watcher.onDidDelete(changedOnDisk)
         );
@@ -320,9 +320,9 @@ async function activate(context) {
             server.status = 'running';
         } catch (error) {
             if (server.client !== client) return;
-            output.appendLine(`The Goose language server did not start: ${error.message}`);
+            output.appendLine(`The Goosy language server did not start: ${error.message}`);
             server = { status: 'off' };
-            void vscode.window.showWarningMessage(`The Goose language server did not start (${error.message}); checking saved files instead. See the Goose output.`);
+            void vscode.window.showWarningMessage(`The Goosy language server did not start (${error.message}); checking saved files instead. See the Goosy output.`);
             startFallback();
         }
         updateCheckStatus();
@@ -353,23 +353,23 @@ async function activate(context) {
     }
 
     // The document a command acts on, the active editor's or the one at
-    // `uri`, saved with the open Goose files of its folder.
+    // `uri`, saved with the open Goosy files of its folder.
     async function savedDocument(uri) {
         const pick = async () => uri
             ? vscode.workspace.openTextDocument(uri).then(doc => doc, () => undefined)
             : vscode.window.activeTextEditor?.document;
         const doc = await pick();
-        if (!doc || doc.languageId !== 'goose') return undefined;
+        if (!doc || doc.languageId !== 'goosy') return undefined;
         if (!vscode.workspace.isTrusted) {
-            void vscode.window.showWarningMessage('Trust this workspace to run the Goose compiler.');
+            void vscode.window.showWarningMessage('Trust this workspace to run the Goosy compiler.');
             return undefined;
         }
         if (doc.isUntitled && !await doc.save()) return undefined;
         const active = await pick();
-        if (!active || !isGoose(active)) return undefined;
+        if (!active || !isGoosy(active)) return undefined;
         const cwd = cwdOf(active);
         for (const open of vscode.workspace.textDocuments) {
-            if (isGoose(open) && open.isDirty && cwdOf(open) === cwd && !await open.save()) return undefined;
+            if (isGoosy(open) && open.isDirty && cwdOf(open) === cwd && !await open.save()) return undefined;
         }
         return active;
     }
@@ -379,10 +379,10 @@ async function activate(context) {
         const config = settings(vscode, uri, definition, typeof scope === 'object' ? scope : undefined);
         const titles = { check: 'Check Program', run: 'Run with JIT', build: 'Build Executable', generateC: 'Generate C' };
         if (!titles[definition.action]) return undefined;
-        const task = new vscode.Task({ ...definition, type: 'goose', file: config.file },
+        const task = new vscode.Task({ ...definition, type: 'goosy', file: config.file },
             scope || config.workspaceFolder || vscode.TaskScope.Workspace,
-            name || titles[definition.action], 'Goose',
-            new vscode.ProcessExecution(config.compiler, argumentsFor(definition.action, config), { cwd: config.cwd }), '$goose');
+            name || titles[definition.action], 'Goosy',
+            new vscode.ProcessExecution(config.compiler, argumentsFor(definition.action, config), { cwd: config.cwd }), '$goosy');
         // VS Code reserves isDefault for tasks.json. Contribute JIT as our only
         // build task; explicit Check/Generate C tasks remain in Tasks: Run Task.
         if (definition.action === 'run') task.group = vscode.TaskGroup.Build;
@@ -390,17 +390,17 @@ async function activate(context) {
         return task;
     }
 
-    const runStatus = vscode.window.createStatusBarItem('goose.run', vscode.StatusBarAlignment.Left, 5);
-    runStatus.name = 'Goose: Run with JIT';
+    const runStatus = vscode.window.createStatusBarItem('goosy.run', vscode.StatusBarAlignment.Left, 5);
+    runStatus.name = 'Goosy: Run with JIT';
     runStatus.text = '$(play) Run';
-    runStatus.tooltip = 'Compile and run Goose with the JIT';
-    runStatus.command = 'goose.run';
+    runStatus.tooltip = 'Compile and run Goosy with the JIT';
+    runStatus.command = 'goosy.run';
     function updateRunStatus() {
-        if (vscode.workspace.isTrusted && vscode.window.activeTextEditor?.document.languageId === 'goose') runStatus.show();
+        if (vscode.workspace.isTrusted && vscode.window.activeTextEditor?.document.languageId === 'goosy') runStatus.show();
         else runStatus.hide();
     }
 
-    const jitConfigurations = () => [{ type: 'goose', request: 'launch', name: 'Goose: Run with JIT', noDebug: true }];
+    const jitConfigurations = () => [{ type: 'goosy', request: 'launch', name: 'Goosy: Run with JIT', noDebug: true }];
     // Participate in the native Run configuration picker without claiming a
     // debugger. Launch the same terminal task, then stop debug resolution.
     const launchProvider = {
@@ -411,17 +411,17 @@ async function activate(context) {
         async resolveDebugConfigurationWithSubstitutedVariables(folder, config) {
             if (!vscode.workspace.isTrusted) return undefined;
             if (config.request !== 'launch') {
-                void vscode.window.showErrorMessage('Goose supports JIT launch only; attaching a debugger is not available.');
+                void vscode.window.showErrorMessage('Goosy supports JIT launch only; attaching a debugger is not available.');
                 return undefined;
             }
             const active = vscode.window.activeTextEditor?.document;
-            const entry = (folder || active) && vscode.workspace.getConfiguration('goose', folder?.uri || active.uri).get('entryFile', '');
+            const entry = (folder || active) && vscode.workspace.getConfiguration('goosy', folder?.uri || active.uri).get('entryFile', '');
             let uri;
             if (config.program || entry) {
                 const file = config.program || entry;
                 const base = folder?.uri.fsPath || (active?.uri.scheme === 'file' ? path.dirname(active.uri.fsPath) : undefined);
                 if (!base && !path.isAbsolute(file)) {
-                    void vscode.window.showErrorMessage('Open a workspace folder or use an absolute Goose program path.');
+                    void vscode.window.showErrorMessage('Open a workspace folder or use an absolute Goosy program path.');
                     return undefined;
                 }
                 uri = vscode.Uri.file(absolute(file, base || path.dirname(file), active?.uri.fsPath || ''));
@@ -429,13 +429,13 @@ async function activate(context) {
                 uri = (await savedDocument())?.uri;
             }
             if (!uri) {
-                void vscode.window.showErrorMessage('Open a Goose file or set goose.entryFile to run with JIT.');
+                void vscode.window.showErrorMessage('Open a Goosy file or set goosy.entryFile to run with JIT.');
                 return undefined;
             }
-            const definition = { type: 'goose', action: 'run', file: uri.fsPath };
+            const definition = { type: 'goosy', action: 'run', file: uri.fsPath };
             const cwd = settings(vscode, uri, definition, folder).cwd;
             for (const doc of vscode.workspace.textDocuments) {
-                if (isGoose(doc) && doc.isDirty && cwdOf(doc) === cwd && !await doc.save()) return undefined;
+                if (isGoosy(doc) && doc.isDirty && cwdOf(doc) === cwd && !await doc.save()) return undefined;
             }
             await vscode.tasks.executeTask(makeTask(definition, uri, folder));
             return undefined;
@@ -448,17 +448,17 @@ async function activate(context) {
         vscode.window.onDidChangeActiveTextEditor(() => { updateRunStatus(); updateCheckStatus(); }),
         vscode.languages.onDidChangeDiagnostics(() => { if (server.status !== 'off') updateCheckStatus(); }),
         vscode.workspace.onDidGrantWorkspaceTrust(() => { updateRunStatus(); updateCheckStatus(); void decide(); }),
-        vscode.debug.registerDebugConfigurationProvider('goose', launchProvider),
-        vscode.debug.registerDebugConfigurationProvider('goose', { provideDebugConfigurations: jitConfigurations }, vscode.DebugConfigurationProviderTriggerKind.Dynamic),
-        vscode.commands.registerCommand('goose.showOutput', () => output.show()),
-        vscode.commands.registerCommand('goose.restartServer', () => decide(true)),
-        vscode.commands.registerCommand('goose.check', async () => {
+        vscode.debug.registerDebugConfigurationProvider('goosy', launchProvider),
+        vscode.debug.registerDebugConfigurationProvider('goosy', { provideDebugConfigurations: jitConfigurations }, vscode.DebugConfigurationProviderTriggerKind.Dynamic),
+        vscode.commands.registerCommand('goosy.showOutput', () => output.show()),
+        vscode.commands.registerCommand('goosy.restartServer', () => decide(true)),
+        vscode.commands.registerCommand('goosy.check', async () => {
             const doc = await savedDocument();
             if (!doc) return;
             // With the server checking the program as it is edited, an explicit
             // check shows the compiler's whole output in a terminal.
             if (server.status !== 'off') {
-                await vscode.tasks.executeTask(makeTask({ type: 'goose', action: 'check' }, doc.uri));
+                await vscode.tasks.executeTask(makeTask({ type: 'goosy', action: 'check' }, doc.uri));
                 return;
             }
             const completed = await queue.schedule(settings(vscode, doc.uri), 0);
@@ -467,36 +467,36 @@ async function activate(context) {
         // The server's code lens above a `main` passes its file's URI, as a
         // string: that file runs. The editor title's play button passes its
         // resource, which runs as the active file does, the entry file
-        // standing for it where goose.entryFile sets one.
-        vscode.commands.registerCommand('goose.run', async target => {
+        // standing for it where goosy.entryFile sets one.
+        vscode.commands.registerCommand('goosy.run', async target => {
             const uri = typeof target === 'string' ? vscode.Uri.parse(target) : undefined;
             const doc = await savedDocument(uri);
             if (!doc) return;
-            const definition = { type: 'goose', action: 'run' };
+            const definition = { type: 'goosy', action: 'run' };
             if (uri) definition.file = doc.uri.fsPath;
             await vscode.tasks.executeTask(makeTask(definition, doc.uri));
         }),
-        ...['build', 'generateC'].map(action => vscode.commands.registerCommand(`goose.${action}`, async () => {
+        ...['build', 'generateC'].map(action => vscode.commands.registerCommand(`goosy.${action}`, async () => {
             const doc = await savedDocument();
-            if (doc) await vscode.tasks.executeTask(makeTask({ type: 'goose', action }, doc.uri));
+            if (doc) await vscode.tasks.executeTask(makeTask({ type: 'goosy', action }, doc.uri));
         })),
         // The server's code lens above a generic function: its
         // specializations, one per line.
-        vscode.commands.registerCommand('goose.showInstantiations', (name, lines) => {
+        vscode.commands.registerCommand('goosy.showInstantiations', (name, lines) => {
             if (Array.isArray(lines)) void vscode.window.showQuickPick(lines, { title: `Instantiations of ${name}` });
         }),
-        vscode.tasks.registerTaskProvider('goose', {
+        vscode.tasks.registerTaskProvider('goosy', {
             provideTasks() {
                 if (!vscode.workspace.isTrusted) return [];
                 const doc = vscode.window.activeTextEditor?.document;
-                if (doc && isGoose(doc)) return ['run', 'check', 'build', 'generateC'].map(action => makeTask({ type: 'goose', action }, doc.uri));
+                if (doc && isGoosy(doc)) return ['run', 'check', 'build', 'generateC'].map(action => makeTask({ type: 'goosy', action }, doc.uri));
                 // A configured program is runnable even when another editor (or
                 // just the Run view) has focus.
                 return (vscode.workspace.workspaceFolders || []).flatMap(folder => {
-                    const entry = vscode.workspace.getConfiguration('goose', folder.uri).get('entryFile', '');
+                    const entry = vscode.workspace.getConfiguration('goosy', folder.uri).get('entryFile', '');
                     if (!entry) return [];
                     const uri = vscode.Uri.file(absolute(entry, folder.uri.fsPath, ''));
-                    return ['run', 'check', 'build', 'generateC'].map(action => makeTask({ type: 'goose', action }, uri, folder));
+                    return ['run', 'check', 'build', 'generateC'].map(action => makeTask({ type: 'goosy', action }, uri, folder));
                 });
             },
             resolveTask(task) {
@@ -505,10 +505,10 @@ async function activate(context) {
                 const active = vscode.window.activeTextEditor?.document;
                 const base = folder?.uri.fsPath;
                 const file = task.definition.file;
-                const configuredEntry = folder && vscode.workspace.getConfiguration('goose', folder.uri).get('entryFile', '');
+                const configuredEntry = folder && vscode.workspace.getConfiguration('goosy', folder.uri).get('entryFile', '');
                 const uri = file && base && !file.includes('${file}')
                     ? vscode.Uri.file(absolute(file, base, ''))
-                    : active && isGoose(active) && (!base || cwdOf(active) === base) ? active.uri
+                    : active && isGoosy(active) && (!base || cwdOf(active) === base) ? active.uri
                     : configuredEntry ? vscode.Uri.file(absolute(configuredEntry, base, '')) : undefined;
                 if (!uri) return undefined;
                 const resolved = makeTask(task.definition, uri, task.scope, task.name);
@@ -516,7 +516,7 @@ async function activate(context) {
                     resolved.definition = task.definition;
                     resolved.presentationOptions = task.presentationOptions;
                     if (task.group) resolved.group = task.group;
-                    resolved.problemMatchers = task.problemMatchers.length ? task.problemMatchers : ['$goose'];
+                    resolved.problemMatchers = task.problemMatchers.length ? task.problemMatchers : ['$goosy'];
                     resolved.runOptions = task.runOptions;
                 }
                 return resolved;
@@ -525,7 +525,7 @@ async function activate(context) {
         // Results checked with other settings or workspace folders no longer
         // apply, and the server may be wanted, or wanted otherwise.
         vscode.workspace.onDidChangeConfiguration(event => {
-            if (!event.affectsConfiguration('goose')) return;
+            if (!event.affectsConfiguration('goosy')) return;
             if (fallback) { queue.invalidate(); recheck(); }
             void decide();
         }),
@@ -533,10 +533,10 @@ async function activate(context) {
             if (fallback) { queue.invalidate(); recheck(); }
             void decide();
         }),
-        // A Goose file opened without a folder decides the server's working
+        // A Goosy file opened without a folder decides the server's working
         // directory: the first one starts the server.
         vscode.workspace.onDidOpenTextDocument(doc => {
-            if (isGoose(doc) && !vscode.workspace.workspaceFolders?.length && server.status === 'off') void decide();
+            if (isGoosy(doc) && !vscode.workspace.workspaceFolders?.length && server.status === 'off') void decide();
         })
     );
     updateRunStatus();

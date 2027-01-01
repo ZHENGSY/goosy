@@ -1,12 +1,12 @@
 {
   "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
-  "name": "Goose in Markdown code blocks",
-  "scopeName": "markdown.goose.codeblock",
+  "name": "Goosy in Markdown code blocks",
+  "scopeName": "markdown.goosy.codeblock",
   "injectionSelector": "L:text.html.markdown",
-  "patterns": [{ "include": "#goose-code-block" }],
+  "patterns": [{ "include": "#goosy-code-block" }],
   "repository": {
-    "goose-code-block": {
-      "begin": "(^|\\G)(\\s*)((`|~)\\4{2,})\\s*(?i:(goose)((\\s+|:|,|\\{|\\?)[^`]*)?$)",
+    "goosy-code-block": {
+      "begin": "(^|\\G)(\\s*)((`|~)\\4{2,})\\s*(?i:((?:goose|goosy))((\\s+|:|,|\\{|\\?)[^`]*)?$)",
       "name": "markup.fenced_code.block.markdown",
       "end": "(^|\\G)(\\2|\\s{0,3})(\\3\\4*)\\s*$",
       "beginCaptures": {
@@ -21,8 +21,8 @@
         {
           "begin": "(^|\\G)(\\s*)(.*)",
           "while": "(^|\\G)(?!\\s*([`~]{3,})\\s*$)",
-          "contentName": "meta.embedded.block.goose",
-          "patterns": [{ "include": "source.goose" }]
+          "contentName": "meta.embedded.block.goosy",
+          "patterns": [{ "include": "source.goosy" }]
         }
       ]
     }

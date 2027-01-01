@@ -1,0 +1,79 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Goosy",
+  "scopeName": "source.goosy",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "match": "\\broot\\b(?=\\s+struct\\b)", "name": "storage.modifier.goosy" },
+    { "match": "\\bdeprecated\\b(?=\\s+(\"[^\"]*\"\\s+)?(checkfree|abortfree|inline|simd|recursive|export|extern|fn|thread_fn)\\b)", "name": "storage.modifier.goosy" },
+    { "include": "#declarations" },
+    { "match": "\\b(?:bool|varint|[iu](?:8|16|32|64)|f(?:32|64))\\b", "name": "storage.type.goosy" },
+    { "match": "\\b(?:true|false|null)\\b", "name": "constant.language.goosy" },
+    { "match": "\\bself\\b", "name": "variable.language.goosy" },
+    { "match": "\\bpar(?=\\s+(?:simd\\s+)?for\\b)", "name": "keyword.control.goosy" },
+    { "match": "\\b(?:if|else|while|for|in|loop|block|guard|defer|match|return|break|continue|yield)\\b", "name": "keyword.control.goosy" },
+    { "match": "\\b(?:import|namespace|as)\\b", "name": "keyword.other.goosy" },
+    { "match": "\\b(?:struct|enum|type|fn|thread_fn|let|var|const)\\b", "name": "storage.type.goosy" },
+    { "match": "\\b(?:export|extern|simd|recursive|pad|reusable)\\b", "name": "storage.modifier.goosy" },
+    { "match": "\\b(?:pure(?=\\s+fn\\b)|reduce(?=\\s+var\\b)|distinct(?=\\s+(?:[A-Za-z_]|::)))", "name": "storage.modifier.goosy" },
+    { "match": "\\bcoro(?=\\s+fn\\b)", "name": "storage.modifier.goosy" },
+    { "match": "\\b(?:requires|ensures)(?=\\s+[A-Za-z0-9_(])", "name": "storage.modifier.goosy" },
+    { "match": "\\b(?:cap|uses|provide|where)\\b(?=\\s+(?:::)?[A-Za-z_({])", "name": "keyword.other.goosy" },
+    { "include": "#numbers" },
+    { "match": "\\b(?:print|str|format|assert|abort|exit|hardware_threads|thread_spawn|thread_spawn_contained|thread_wait|qput|qget|qpoll|qlimit|default|copy|move_from|take|replace|resume|result|to_bytes|bytes_of|from_bytes|embed_shader|embed_file|src_file|src_line|index_of|range_index|check_length|chunk|chunk_at|push|append|pop|pop_n|resize|clear|alloc_index|alloc_ref|free|alloc_slice|realloc_slice|free_slice)\\b(?=\\s*[<(])", "name": "support.function.goosy" },
+    { "match": "(?<=\\.)\\b(?:len|cap)\\b", "name": "support.variable.property.goosy" },
+    { "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*::)", "name": "entity.name.namespace.goosy" },
+    { "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()", "name": "entity.name.function.goosy" },
+    { "match": "\\b[A-Z][A-Z0-9_]*\\b", "name": "constant.other.goosy" },
+    { "match": "\\b[A-Z][A-Za-z0-9_]*\\b", "name": "entity.name.type.goosy" },
+    { "match": "\\.==|\\.!=|\\.=|\\.\\.|::|->|=>|<<=?|>>=?|[+*/%=&|^!<>-]=?|[?~]", "name": "keyword.operator.goosy" },
+    { "match": "[{}\\[\\]()]", "name": "punctuation.section.goosy" },
+    { "match": "[.,;:]", "name": "punctuation.separator.goosy" }
+  ],
+  "repository": {
+    "comments": { "patterns": [
+      { "name": "comment.line.double-slash.goosy", "begin": "//", "end": "$" },
+      { "include": "#block-comment" }
+    ] },
+    "block-comment": { "name": "comment.block.goosy", "begin": "/\\*", "end": "\\*/", "patterns": [{ "include": "#block-comment" }] },
+    "strings": { "patterns": [
+      { "name": "string.quoted.triple.goosy", "begin": "\"\"\"", "end": "\"\"\"", "patterns": [{ "include": "#shader" }] },
+      { "name": "string.quoted.double.goosy", "begin": "\"", "end": "\"|$", "patterns": [{ "include": "#escapes" }] },
+      { "name": "string.quoted.single.goosy", "begin": "'", "end": "'|$", "patterns": [{ "include": "#escapes" }] }
+    ] },
+    "shader": { "name": "meta.embedded.block.glsl", "begin": "(?=\\blayout\\s*\\(|\\bvoid\\s+main\\s*\\(|^\\s*#\\s*(?:version|extension)|\\b(?:[iu]?vec|mat)[234]\\b)", "end": "(?=\"\"\")", "patterns": [
+      { "name": "comment.line.double-slash.glsl", "match": "//.*?(?=\"\"\"|$)" },
+      { "name": "comment.block.glsl", "begin": "/\\*", "end": "\\*/|(?=\"\"\")" },
+      { "name": "keyword.control.directive.glsl", "match": "^\\s*#\\s*\\w+" },
+      { "name": "constant.numeric.glsl", "match": "\\b0[xX][0-9a-fA-F]+[uU]?|(?:\\b[0-9]+\\.?[0-9]*|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?[uUfF]?" },
+      { "name": "keyword.control.glsl", "match": "\\b(?:break|case|continue|default|discard|do|else|for|if|return|switch|while)\\b" },
+      { "name": "storage.modifier.glsl", "match": "\\b(?:buffer|centroid|coherent|const|flat|highp|in|inout|invariant|layout|lowp|mediump|noperspective|out|precision|readonly|restrict|shared|smooth|struct|uniform|volatile|writeonly)\\b" },
+      { "name": "storage.type.glsl", "match": "\\b(?:void|bool|int|uint|float|double|[biud]?vec[234]|d?mat[234](?:x[234])?|[iu]?(?:sampler|image|texture)(?:[123]D|Cube|Buffer)\\w*)\\b" },
+      { "name": "constant.language.glsl", "match": "\\b(?:true|false)\\b" },
+      { "name": "variable.language.glsl", "match": "\\bgl_\\w+" },
+      { "name": "entity.name.function.glsl", "match": "\\b[A-Za-z_]\\w*(?=\\s*\\()" },
+      { "name": "variable.other.glsl", "match": "\\b[A-Za-z_]\\w*" },
+      { "name": "keyword.operator.glsl", "match": "[-+*/%=<>!&|^~?:]+" }
+    ] },
+    "escapes": { "patterns": [
+      { "match": "\\\\(?:[ntr0\\\\\"']|x[0-9a-fA-F]{2})", "name": "constant.character.escape.goosy" },
+      { "match": "\\\\.", "name": "invalid.illegal.escape.goosy" }
+    ] },
+    "declarations": { "patterns": [
+      { "match": "\\b(fn|thread_fn)\\s+((?:::)?(?:[A-Za-z_][A-Za-z0-9_]*::)*[A-Za-z_][A-Za-z0-9_]*)", "captures": { "1": { "name": "storage.type.function.goosy" }, "2": { "name": "entity.name.function.goosy" } } },
+      { "match": "\\b(cap)\\s+((?:::)?(?:[A-Za-z_][A-Za-z0-9_]*::)*[A-Za-z_][A-Za-z0-9_]*)", "captures": { "1": { "name": "keyword.other.goosy" }, "2": { "name": "entity.name.type.goosy" } } },
+      { "match": "\\b(provide)\\s+((?:::)?(?:[A-Za-z_][A-Za-z0-9_]*::)*[A-Za-z_][A-Za-z0-9_]*)\\s*(=)\\s*((?:::)?(?:[A-Za-z_][A-Za-z0-9_]*::)*[A-Za-z_][A-Za-z0-9_]*)", "captures": { "1": { "name": "keyword.other.goosy" }, "2": { "name": "entity.name.type.goosy" }, "3": { "name": "keyword.operator.goosy" }, "4": { "name": "entity.name.namespace.goosy" } } },
+      { "match": "\\b(provide)\\s*(\\{)\\s*((?:::)?(?:[A-Za-z_][A-Za-z0-9_]*::)*[A-Za-z_][A-Za-z0-9_]*)", "captures": { "1": { "name": "keyword.other.goosy" }, "2": { "name": "punctuation.section.goosy" }, "3": { "name": "entity.name.type.goosy" } } },
+      { "match": "\\b(struct|enum|type)\\s+((?:::)?(?:[A-Za-z_][A-Za-z0-9_]*::)*[A-Za-z_][A-Za-z0-9_]*)", "captures": { "1": { "name": "storage.type.goosy" }, "2": { "name": "entity.name.type.goosy" } } },
+      { "match": "\\b(namespace)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(=)\\s*([A-Za-z_][A-Za-z0-9_]*)", "captures": { "1": { "name": "keyword.other.goosy" }, "2": { "name": "entity.name.namespace.goosy" }, "3": { "name": "keyword.operator.goosy" }, "4": { "name": "entity.name.namespace.goosy" } } },
+      { "match": "\\b(namespace)\\s+([A-Za-z_][A-Za-z0-9_]*)", "captures": { "1": { "name": "keyword.other.goosy" }, "2": { "name": "entity.name.namespace.goosy" } } }
+    ] },
+    "numbers": { "patterns": [
+      { "match": "\\b0[xX][0-9a-fA-F]+(?:_[0-9a-fA-F]+)*(?:\\.[0-9a-fA-F]+(?:_[0-9a-fA-F]+)*)?[pP][+-]?[0-9]+(?:_[0-9]+)*", "name": "constant.numeric.float.hex.goosy" },
+      { "match": "\\b0[xX][0-9a-fA-F]+(?:_[0-9a-fA-F]+)*", "name": "constant.numeric.integer.hex.goosy" },
+      { "match": "\\b[0-9]+(?:_[0-9]+)*(?:\\.[0-9]+(?:_[0-9]+)*(?:[eE][+-]?[0-9]+(?:_[0-9]+)*)?|[eE][+-]?[0-9]+(?:_[0-9]+)*)", "name": "constant.numeric.float.goosy" },
+      { "match": "\\b[0-9]+(?:_[0-9]+)*", "name": "constant.numeric.integer.goosy" }
+    ] }
+  }
+}

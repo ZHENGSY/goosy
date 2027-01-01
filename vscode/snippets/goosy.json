@@ -1,0 +1,440 @@
+{
+  "Main function": {
+    "prefix": "main",
+    "body": [
+      "fn main() {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Program entry point"
+  },
+  "Function": {
+    "prefix": "fn",
+    "body": [
+      "fn ${1:name}(${2:args})${3: -> i64} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Function declaration"
+  },
+  "Recursive function": {
+    "prefix": "recfn",
+    "body": [
+      "recursive fn ${1:name}(${2:n: i64}) -> ${3:i64} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Function with an explicit recursive signature"
+  },
+  "Thread function": {
+    "prefix": "thread_fn",
+    "body": [
+      "thread_fn ${1:worker}(${2:value: i64}) {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Thread entry function"
+  },
+  "Struct": {
+    "prefix": "struct",
+    "body": [
+      "struct ${1:Name} {",
+      "\t${2:field}: ${3:i64},",
+      "\t$0",
+      "}"
+    ],
+    "description": "Struct declaration"
+  },
+  "Enum": {
+    "prefix": "enum",
+    "body": [
+      "enum ${1:Name} {",
+      "\t${2:Variant},",
+      "\t$0",
+      "}"
+    ],
+    "description": "Enum declaration"
+  },
+  "Type alias": {
+    "prefix": "type",
+    "body": [
+      "type ${1:Name} = ${2:i64};$0"
+    ],
+    "description": "Type alias"
+  },
+  "Import": {
+    "prefix": "import",
+    "body": [
+      "import ${1:std};$0"
+    ],
+    "description": "Import a Goosy module"
+  },
+  "Namespace": {
+    "prefix": "namespace",
+    "body": [
+      "namespace ${1:name};$0"
+    ],
+    "description": "File namespace"
+  },
+  "If": {
+    "prefix": "if",
+    "body": [
+      "if ${1:condition} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Conditional block"
+  },
+  "If else": {
+    "prefix": "ife",
+    "body": [
+      "if ${1:condition} {",
+      "\t$2",
+      "} else {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Conditional with fallback"
+  },
+  "For": {
+    "prefix": "for",
+    "body": [
+      "for ${1:item} in ${2:items} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Iterate over a range or collection"
+  },
+  "While": {
+    "prefix": "while",
+    "body": [
+      "while ${1:condition} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "While loop"
+  },
+  "Guard": {
+    "prefix": "guard",
+    "body": [
+      "guard ${1:condition} else {",
+      "\t${2:return;}",
+      "}",
+      "$0"
+    ],
+    "description": "Guard with a diverging fallback"
+  },
+  "Defer": {
+    "prefix": "defer",
+    "body": [
+      "defer ${1:cleanup};$0"
+    ],
+    "description": "Run a statement when the block ends"
+  },
+  "Match": {
+    "prefix": "match",
+    "body": [
+      "match ${1:value} {",
+      "\t${2:Variant} ${3:v} => ${4:expression},",
+      "\t$0",
+      "}"
+    ],
+    "description": "Pattern match"
+  },
+  "Growable array": {
+    "prefix": "grow",
+    "body": [
+      "var ${1:items}: ${2:i64}[>..] = [];\n$0"
+    ],
+    "description": "Grow-only array"
+  },
+  "Grow-shrink array": {
+    "prefix": "growshrink",
+    "body": [
+      "var ${1:items}: ${2:i64}[>..<] = [];\n$0"
+    ],
+    "description": "Grow-shrink array"
+  },
+  "Fixed array": {
+    "prefix": "arrk",
+    "body": [
+      "var ${1:items}: ${2:i64}[${3:16}] = [${4:0}; ${3:16}];",
+      "$0"
+    ],
+    "description": "Fixed-size array T[k], known at compile time"
+  },
+  "Frozen array": {
+    "prefix": "arrfrozen",
+    "body": [
+      "var ${1:items}: ${2:i64}[] = [];",
+      "$0"
+    ],
+    "description": "Array sized at construction, frozen after"
+  },
+  "Capacity array": {
+    "prefix": "arrcap",
+    "body": [
+      "var ${1:items}: ${2:i64}[..] = [];",
+      "$0"
+    ],
+    "description": "Array with capacity chosen at construction; in-place grow/shrink up to it"
+  },
+  "Limited array": {
+    "prefix": "arrlimit",
+    "body": [
+      "var ${1:items}: ${2:i64}[..${3:k}] = [];",
+      "$0"
+    ],
+    "description": "Array with fixed capacity k; in-place grow/shrink within it"
+  },
+  "Reusable pool": {
+    "prefix": "reusable",
+    "body": [
+      "reusable ${1:name}: ${2:i64}[>..];",
+      "$0"
+    ],
+    "description": "Grow-only array paired with a hidden freelist (deprecated in v2026.4: prefer slot_pool)"
+  },
+  "Let binding": {
+    "prefix": "let",
+    "body": [
+      "let ${1:name}${2: = ${3:value}};",
+      "$0"
+    ],
+    "description": "Binding that cannot be reassigned"
+  },
+  "Const binding": {
+    "prefix": "const",
+    "body": [
+      "const ${1:name}${2: = ${3:value}};",
+      "$0"
+    ],
+    "description": "Binding whose contents are read-only"
+  },
+  "Loop": {
+    "prefix": "loop",
+    "body": [
+      "loop {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Infinite loop"
+  },
+  "Extern block": {
+    "prefix": "externlib",
+    "body": [
+      "extern \"${1:SDL2}\" {",
+      "\tfn ${2:SDL_Init}(flags: u32) -> i32;",
+      "\t$0",
+      "}"
+    ],
+    "description": "Functions bound from a shared library by name"
+  },
+  "Defer block": {
+    "prefix": "deferb",
+    "body": [
+      "defer {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Run a block when the enclosing block exits"
+  },
+  "Slot pool": {
+    "prefix": "slot_pool",
+    "body": [
+      "var ${1:p} = slot_pool<${2:i64}> {};",
+      "$0"
+    ],
+    "description": "Individual-slot pool with stable backing storage (v2026.4)"
+  },
+  "Slice pool": {
+    "prefix": "slice_pool",
+    "body": [
+      "var ${1:q} = slice_pool<${2:i64}> {};",
+      "$0"
+    ],
+    "description": "Contiguous-run pool with stable backing storage (v2026.4)"
+  },
+  "Coroutine": {
+    "prefix": "coro",
+    "body": [
+      "coro fn ${1:name}(${2:n: i64}) ${3:yield i64} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Coroutine: declares a function and its resumable frame (v2026.6, experimental)"
+  },
+  "Yield": {
+    "prefix": "yield",
+    "body": [
+      "yield ${1:value};$0"
+    ],
+    "description": "Suspend a coroutine and hand a value to its resumer"
+  },
+  "Yield with answers": {
+    "prefix": "yieldas",
+    "body": [
+      "yield ${1:value} as (${2:Ready}, ${3:Hangup});$0"
+    ],
+    "description": "Suspend, accepting only the listed enum variants as a resume answer"
+  },
+  "Resume": {
+    "prefix": "resume",
+    "body": [
+      "let ${2:v}, ${3:more} = resume(${1:frame});$0"
+    ],
+    "description": "Run a coroutine frame to its next yield; resuming a finished frame aborts"
+  },
+  "Linear binding": {
+    "prefix": "linear",
+    "body": [
+      "let ${1:h}: linear ${2:T&} = ${3:value};$0"
+    ],
+    "description": "Move a linear handle into an annotated binding; consume it exactly once"
+  },
+  "Trusted function": {
+    "prefix": "trustedfn",
+    "body": [
+      "trusted fn ${1:name}(${2:h: linear T&}) ${3:-> linear T&} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "The only function that may return a plain value as linear or leave one unconsumed"
+  },
+  "Inline function": {
+    "prefix": "inlinefn",
+    "body": [
+      "inline fn ${1:name}(${2:args}) ${3:-> i64} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "A call kept in Goosy but marked GS_INLINE in the generated C"
+  },
+  "Simd function": {
+    "prefix": "simdfn",
+    "body": [
+      "simd fn ${1:name}(${2:args}) ${3:-> i64} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Vector function compiled by the C compiler"
+  },
+  "Namespace alias": {
+    "prefix": "nsalias",
+    "body": [
+      "namespace ${1:g} = ${2:geo};$0"
+    ],
+    "description": "File-local alias for a namespace (must precede all declarations)"
+  },
+  "Const assert": {
+    "prefix": "constassert",
+    "body": [
+      "const assert ${1:condition}, \"${2:message}\";$0"
+    ],
+    "description": "Fail the specialization with a message when a const condition is false"
+  },
+  "Take handle": {
+    "prefix": "take",
+    "body": [
+      "let ${1:h} = ${2:p}.take(${3:value});$0"
+    ],
+    "description": "Take a slot from a pool as a linear handle"
+  },
+  "Release handle": {
+    "prefix": "release",
+    "body": [
+      "${1:p}.release(${2:h});$0"
+    ],
+    "description": "Consume a linear handle and free its slot"
+  },
+  "Capability declaration": {
+    "prefix": "cap",
+    "body": [
+      "cap ${1:Clock};$0"
+    ],
+    "description": "Declare a compile-time capability tag"
+  },
+  "Capability bundle": {
+    "prefix": "capbundle",
+    "body": [
+      "cap ${1:Io} = { ${2:Clock}, ${3:Fs} };$0"
+    ],
+    "description": "Named capability bundle (effect set)"
+  },
+  "Capability interface": {
+    "prefix": "capiface",
+    "body": [
+      "cap ${1:Clock} {",
+      "\tfn ${2:now}(${3})${4: -> u64};",
+      "\t$0",
+      "}"
+    ],
+    "description": "Capability interface with explicit operation signatures"
+  },
+  "Capability operation": {
+    "prefix": "capop",
+    "body": [
+      "fn ${1:now}(${2})${3: -> u64};$0"
+    ],
+    "description": "Operation signature inside a capability interface"
+  },
+  "Function with uses": {
+    "prefix": "fnuses",
+    "body": [
+      "fn ${1:name}(${2:args}) uses ${3:Clock} -> ${4:u64} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Function declaring capabilities before its result type: uses Clock -> u64"
+  },
+  "Function with provide": {
+    "prefix": "fnprovide",
+    "body": [
+      "fn ${1:name}(${2:args}) provide ${3:Clock} = ${4:MockClock} uses ${5:Clock} -> ${6:u64} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Function-header provide bindings before uses and result type"
+  },
+  "Provide block": {
+    "prefix": "provide",
+    "body": [
+      "provide { ${1:Clock} = ${2:MockClock} } {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Local lexical provide block: `provide { Clock = MockClock } { ... }` (braces are the scope)"
+  },
+  "Effect-polymorphic function": {
+    "prefix": "fneffect",
+    "body": [
+      "fn ${1:apply}<${2:F}>() uses ${2:F} -> ${3:u64} {",
+      "\treturn ${2:F}();",
+      "}"
+    ],
+    "description": "Generic function whose `uses F` expands to the bound handle's capabilities"
+  },
+  "Capability-bounded generic": {
+    "prefix": "fnbound",
+    "body": [
+      "fn ${1:apply}<${2:F}: fn() uses ${4:Clock} -> ${3:u64}>() uses ${2:F} -> ${5:u64} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Generic function with a capability upper bound in a contextual function type"
+  },
+  "Refinement type": {
+    "prefix": "refine",
+    "body": [
+      "type ${1:Month} = ${2:u8} where ${3:self >= 1 && self <= 12};$0"
+    ],
+    "description": "Scalar refinement type alias with a compile-time `where` predicate"
+  },
+  "Capability call": {
+    "prefix": "capcall",
+    "body": [
+      "${1:Clock}::${2:now}(${3})$0"
+    ],
+    "description": "Call a capability operation"
+  }
+}

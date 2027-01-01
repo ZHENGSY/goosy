@@ -28,7 +28,7 @@ function compilerPath(configured, folder) {
 function settings(vscode, uri, definition = {}, taskFolder) {
     const workspaceFolder = taskFolder || vscode.workspace.getWorkspaceFolder(uri);
     const cwd = workspaceFolder ? workspaceFolder.uri.fsPath : path.dirname(uri.fsPath);
-    const config = vscode.workspace.getConfiguration('goose', taskFolder?.uri || uri);
+    const config = vscode.workspace.getConfiguration('goosy', taskFolder?.uri || uri);
     const file = absolute(definition.file || config.get('entryFile', '') || uri.fsPath, cwd, uri.fsPath);
     return {
         workspaceFolder, cwd, file,
@@ -45,13 +45,13 @@ function settings(vscode, uri, definition = {}, taskFolder) {
 // asks for its errors and warnings as JSON on stdout (docs/implementation.md
 // §1), which a compiler without the flag rejects.
 function argumentsFor(action, config, options = {}) {
-    // `goose check` and `goose build` are verbs, which come first; the rest are flags.
+    // `goosy check` and `goosy build` are verbs, which come first; the rest are flags.
     const args = action === 'build' || action === 'check' ? [action] : [];
     if (options.diagnostics) args.push('--diagnostics', options.diagnostics);
     if (config.stdlib) args.push('--stdlib', config.stdlib);
     if (action === 'run') args.push('--jit');
     else if (action === 'generateC') args.push('-o', config.output);
-    else if (action !== 'build' && action !== 'check') throw new Error(`Unknown Goose task action: ${action}`);
+    else if (action !== 'build' && action !== 'check') throw new Error(`Unknown Goosy task action: ${action}`);
     args.push(config.file);
     if (action === 'run' && config.runArguments.length) args.push('--', ...config.runArguments);
     return args;

@@ -2,7 +2,7 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Run Goose Extension",
+      "name": "Run Goosy Extension",
       "type": "extensionHost",
       "request": "launch",
       "args": [
@@ -12,14 +12,14 @@
       "preLaunchTask": "bundle"
     },
     {
-      "name": "Test Goose Extension",
+      "name": "Test Goosy Extension",
       "type": "extensionHost",
       "request": "launch",
       "args": [
         "--extensionDevelopmentPath=${workspaceFolder}",
         "--extensionTestsPath=${workspaceFolder}/test/extension-host.js",
         "--disable-workspace-trust",
-        "${workspaceFolder}/../build/goose-extension-fixture"
+        "${workspaceFolder}/../build/goosy-extension-fixture"
       ],
       "preLaunchTask": "bundle"
     }

@@ -30,10 +30,10 @@ specification. The other documents cover the library, tools, and compiler.
 * [Samples](../samples/README.md): thirty-five complete programs in reading
   order, from a tour of the language to a JSON parser, a threaded
   Mandelbrot, a spinning cube and two small games.
-* [VS Code extension](../vscode/README.md): highlighting, checks on save,
+* [Goosy VS Code extension](../vscode/README.md): Goosy highlighting, capability/refinement syntax, checks on save,
   and one-key runs.
 * [Other editors](editors.md): the language server in Neovim, Helix,
-  Emacs and Zed, and `goose format`, the formatter, on save.
+  Emacs and the [Goosy Zed extension](../zed/README.md), and `goosy format`, the formatter, on save.
 * [Debugging](debugger.md): `goose build -g`, and stepping the Goose source
   in LLDB, gdb, Visual Studio, IntelliJ and VS Code.
 

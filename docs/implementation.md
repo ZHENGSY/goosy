@@ -131,7 +131,7 @@ that. A C host using a `--shared` library does not raise its limit.
   the runtime hash. The version comes from `version.cpp`, which includes the
   header that `cmake/version.cmake` writes at each build: `git describe`, or
   the `GOOSE_VERSION` that a release configures with.
-* `goose lsp` serves an editor over the Language Server Protocol (§12).
+* `goosy lsp` serves an editor over the Language Server Protocol (§12).
 * `goose completion` prints a shell's completion script, made from the
   help's text.
 * `goose help --man` prints the help as a man page, made from the help's
@@ -9098,11 +9098,11 @@ failures.
 
 ## 12. The language server
 
-`goose lsp` (`lsp.h`) serves an editor over the Language Server Protocol
+`goosy lsp` (`lsp.h`) serves an editor over the Language Server Protocol
 on stdin and stdout. The compiler is the server, and a whole program is
 analyzed again each time one of its files changes. What the server may
 still gain is in `docs/design/language_server.md`.
-`goose lsp --probe` prints the protocol version it serves and exits; a
+`goosy lsp --probe` prints the protocol version it serves and exits; a
 client runs it to tell a compiler that has the verb from one that does
 not. `--stdio`, which clients such as `vscode-languageclient` pass, names
 the only transport there is.
@@ -9380,8 +9380,8 @@ line). Above `main`, a lens shows "Run" with the file's URI. The protocol
 has no way to ask which commands a client runs itself, so a lens names a
 command only where the client listed it in its initialization options'
 `commands` (`Workspace::clientcommands`), as the VS Code extension does. The
-commands are `goose.showInstantiations`, with the function's name and the
-lines as arguments, and `goose.run`. Otherwise a count is shown as a title
+commands are `goosy.showInstantiations`, with the function's name and the
+lines as arguments, and `goosy.run`. Otherwise a count is shown as a title
 alone, and there is no "Run".
 
 **Testing.** `test/lsp_protocol.py` (`docs/testing.md`) drives the server

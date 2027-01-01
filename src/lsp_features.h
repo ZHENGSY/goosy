@@ -2761,16 +2761,16 @@ inline bool CodeLenses(Workspace &ws, const Json &params, JsonOut &j) {
                 for (auto &l : lines) j.Str(l);
                 j.EndArray();
             };
-            if (!lines.empty() && ws.clientcommands.count("goose.showInstantiations"))
-                lens(p, title, "goose.showInstantiations", [&] {
+            if (!lines.empty() && ws.clientcommands.count("goosy.showInstantiations"))
+                lens(p, title, "goosy.showInstantiations", [&] {
                     j.Str(sf->qname);
                     writelines();
                 }, writelines);
             else
                 lens(p, title, "", {}, writelines);
         }
-        if (sf->qname == "main" && ws.clientcommands.count("goose.run"))
-            lens(p, "Run", "goose.run", [&] { j.Str(f.uri); }, {});
+        if (sf->qname == "main" && ws.clientcommands.count("goosy.run"))
+            lens(p, "Run", "goosy.run", [&] { j.Str(f.uri); }, {});
     }
     j.EndArray();
     return true;

@@ -62,7 +62,7 @@ function qualifiedName(ts, start) {
 function declarations(source) {
     const ts = tokens(source);
     const result = [];
-    const kinds = { fn: 'Function', thread_fn: 'Function', struct: 'Struct', enum: 'Enum', type: 'TypeParameter', let: 'Constant', const: 'Constant', var: 'Variable', namespace: 'Namespace' };
+    const kinds = { fn: 'Function', thread_fn: 'Function', struct: 'Struct', enum: 'Enum', cap: 'Interface', type: 'TypeParameter', let: 'Constant', const: 'Constant', var: 'Variable', namespace: 'Namespace' };
     let depth = 0;
     for (let i = 0; i < ts.length; i++) {
         const token = ts[i];
@@ -71,7 +71,7 @@ function declarations(source) {
         if (depth !== 0 || !kinds[token.text]) continue;
         const name = qualifiedName(ts, i + 1);
         if (!name) continue;
-        const body = ['fn', 'thread_fn', 'struct', 'enum'].includes(token.text);
+        const body = ['fn', 'thread_fn', 'struct', 'enum', 'cap'].includes(token.text);
         let nesting = 0;
         let end = name.next;
         for (; end < ts.length; end++) {

@@ -1,0 +1,29 @@
+[
+  {
+    "label": "goosy run",
+    "command": "/bin/sh",
+    "args": [
+      "-c",
+      "GOOSY=\"${GOOSY_BIN:-}\"; if [ -z \"$GOOSY\" ]; then GOOSY=\"$(command -v goosy 2>/dev/null || true)\"; fi; ROOT=\"$PWD\"; if [ -z \"$GOOSY\" ] && [ -x \"$ROOT/goosy/build/goosy\" ]; then GOOSY=\"$ROOT/goosy/build/goosy\"; fi; if [ -z \"$GOOSY\" ] && [ -x \"$ROOT/build/goosy\" ]; then GOOSY=\"$ROOT/build/goosy\"; fi; if [ -z \"$GOOSY\" ]; then echo \"goosy compiler not found: put goosy on PATH, build goosy/build/goosy, or set GOOSY_BIN\" >&2; exit 127; fi; exec \"$GOOSY\" run \"$ZED_FILE\""
+    ],
+    "tags": [
+      "goosy-run"
+    ]
+  },
+  {
+    "label": "goosy check",
+    "command": "/bin/sh",
+    "args": [
+      "-c",
+      "GOOSY=\"${GOOSY_BIN:-}\"; if [ -z \"$GOOSY\" ]; then GOOSY=\"$(command -v goosy 2>/dev/null || true)\"; fi; ROOT=\"$PWD\"; if [ -z \"$GOOSY\" ] && [ -x \"$ROOT/goosy/build/goosy\" ]; then GOOSY=\"$ROOT/goosy/build/goosy\"; fi; if [ -z \"$GOOSY\" ] && [ -x \"$ROOT/build/goosy\" ]; then GOOSY=\"$ROOT/build/goosy\"; fi; if [ -z \"$GOOSY\" ]; then echo \"goosy compiler not found: put goosy on PATH, build goosy/build/goosy, or set GOOSY_BIN\" >&2; exit 127; fi; exec \"$GOOSY\" check \"$ZED_FILE\""
+    ]
+  },
+  {
+    "label": "goosy build",
+    "command": "/bin/sh",
+    "args": [
+      "-c",
+      "GOOSY=\"${GOOSY_BIN:-}\"; if [ -z \"$GOOSY\" ]; then GOOSY=\"$(command -v goosy 2>/dev/null || true)\"; fi; ROOT=\"$PWD\"; if [ -z \"$GOOSY\" ] && [ -x \"$ROOT/goosy/build/goosy\" ]; then GOOSY=\"$ROOT/goosy/build/goosy\"; fi; if [ -z \"$GOOSY\" ] && [ -x \"$ROOT/build/goosy\" ]; then GOOSY=\"$ROOT/build/goosy\"; fi; if [ -z \"$GOOSY\" ]; then echo \"goosy compiler not found: put goosy on PATH, build goosy/build/goosy, or set GOOSY_BIN\" >&2; exit 127; fi; exec \"$GOOSY\" build \"$ZED_FILE\""
+    ]
+  }
+]

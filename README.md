@@ -289,6 +289,8 @@ than a runtime-handler equivalence.
 - `docs/blog-goosy-beyond-goose.md` — companion blog on what the new
   features let Goosy do on top of Goose (Chinese).
 - `docs/goosy-sync.md` — upstream Goose sync and merge runbook.
+- `vscode/` — official Goosy VS Code extension (`goosy-language.vsix`, extension id `ZHENGSY.goosy-language`).
+- `zed/` — official Goosy Zed extension (Goosy tree-sitter queries, snippets, run tasks and `goosy lsp`).
 - `test/typing/goosy_*.goose` — 3 positive fixtures.
 - `test/errors/goosy_*.goose` — 10 parse/resolution rejection fixtures.
 - `test/errors_tc/goosy_*.goose` — 11 typecheck rejection fixtures.

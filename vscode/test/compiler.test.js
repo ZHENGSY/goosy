@@ -9,9 +9,9 @@ const { compilerPath } = require('../src/config');
 const { runCompiler, parseDiagnostics, parseJsonDiagnostics } = require('../src/diagnostics');
 
 const root = path.resolve(__dirname, '../..');
-const compiler = process.env.GOOSE_TEST_COMPILER || compilerPath('', root);
+const compiler = process.env.GOOSY_TEST_COMPILER || compilerPath('', root);
 const available = fs.existsSync(compiler);
-const options = { skip: available ? false : 'Build Goose or set GOOSE_TEST_COMPILER to run compiler integration tests.' };
+const options = { skip: available ? false : 'Build Goosy or set GOOSY_TEST_COMPILER to run compiler integration tests.' };
 const config = file => ({ compiler, cwd: root, file: path.resolve(root, file), stdlib: path.join(root, 'stdlib'), timeout: 15000 });
 // A check's diagnostics as the extension reads them: the data of a compiler
 // with --diagnostics json, or the text of one without.
@@ -19,7 +19,7 @@ const diagnosticsOf = result => result.diagnostics ? parseJsonDiagnostics(result
 
 function removeFixture(dir) {
     assert.equal(path.dirname(path.resolve(dir)), path.resolve(os.tmpdir()));
-    assert.ok(path.basename(dir).startsWith('goose vscode '));
+    assert.ok(path.basename(dir).startsWith('goosy vscode '));
     fs.rmSync(dir, { recursive: true, force: true });
 }
 
@@ -36,7 +36,7 @@ test('real compiler lexer and type errors resolve to the correct source files', 
 });
 
 test('real check succeeds without C output or executing the program, including spaced paths', options, async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'goose vscode '));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'goosy vscode '));
     try {
         const file = path.join(dir, 'main file.goose');
         fs.writeFileSync(file, 'fn main() { print("PROGRAM_RAN"); }\n');
@@ -50,7 +50,7 @@ test('real check succeeds without C output or executing the program, including s
 });
 
 test('real check of a module without fn main() succeeds, and still reports its errors', options, async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'goose vscode module '));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'goosy vscode module '));
     try {
         const file = path.join(dir, 'helper.goose');
         fs.writeFileSync(file, 'fn helper(x: i64) -> i64 { x + 1 }\n');
@@ -67,7 +67,7 @@ test('real check of a module without fn main() succeeds, and still reports its e
 });
 
 test('real errors in imported modules point to that module and include caller locations', options, async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'goose vscode imports '));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'goosy vscode imports '));
     try {
         fs.writeFileSync(path.join(dir, 'main.goose'), 'import helper;\nfn main() { helper(); }\n');
         fs.writeFileSync(path.join(dir, 'helper.goose'), 'fn helper() { let x = 1; x = 2; }\n');
@@ -81,7 +81,7 @@ test('real errors in imported modules point to that module and include caller lo
 });
 
 test('real compiler with --diagnostics json reports source ranges and the calls of instantiations', options, async t => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'goose vscode json '));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'goosy vscode json '));
     try {
         const main = path.join(dir, 'main.goose');
         const helper = path.join(dir, 'helper.goose');

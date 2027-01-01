@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1615" height="768" viewBox="0 0 1615 768" preserveAspectRatio="xMidYMid meet">
-  <title>Goose with aero cycling helmet (white foreground)</title>
+  <title>Goosy with aero cycling helmet (white foreground)</title>
   <defs>
-    <mask id="goose_helmet_cuts" maskUnits="userSpaceOnUse" x="0" y="0" width="1615" height="768">
+    <mask id="goosy_helmet_cuts" maskUnits="userSpaceOnUse" x="0" y="0" width="1615" height="768">
       <rect x="0" y="0" width="1615" height="768" fill="white"/>
       <g transform="translate(0.000000,768.000000) scale(0.100000,-0.100000)" fill="black" stroke="none">
     <path d="M1780 6620 C2350 6920 3500 6680 4350 5720 L4350 5650 C3500 6610 2350 6850 1780 6550 Z"/>
@@ -10,7 +10,7 @@
       </g>
     </mask>
   </defs>
-  <g mask="url(#goose_helmet_cuts)">
+  <g mask="url(#goosy_helmet_cuts)">
     <g transform="translate(0.000000,768.000000) scale(0.100000,-0.100000)" fill="#ffffff" stroke="none">
       <path d="M2585 6919 c-217 -29 -438 -135 -592 -282 l-63 -60 0 -594 c0 -326 2
 -593 4 -593 1 0 54 -13 117 -29 174 -45 300 -61 574 -71 144 -5 290 -16 345

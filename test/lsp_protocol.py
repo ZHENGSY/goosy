@@ -1,4 +1,4 @@
-"""The language server, `goose lsp` (docs/implementation.md §12), driven
+"""The language server, `goosy lsp` (docs/implementation.md §12), driven
 over its own protocol: a client of this runner's starts it on a pipe,
 initializes with test/lsp/basics.goose as its entry file, opens it, waits
 for its diagnostics, and asks what its `// lsp:` lines say to ask, comparing
@@ -376,8 +376,8 @@ def check_lsp_protocol(exe, base):
     base = Path(base).resolve()
     base.mkdir(parents=True, exist_ok=True)
     code, out, err = tc.run_capture([exe, "lsp", "--probe"])
-    if code != 0 or not out.startswith("goose lsp 3."):
-        raise RuntimeError(f"goose lsp --probe (exit {code}):\n{out}{err}")
+    if code != 0 or not out.startswith("goosy lsp 3."):
+        raise RuntimeError(f"goosy lsp --probe (exit {code}):\n{out}{err}")
     fixtures = HERE / "lsp"
     main = fixtures / "basics.goose"
     helper = fixtures / "helper.goose"
@@ -397,7 +397,7 @@ def check_lsp_protocol(exe, base):
     client.request("initialize", {"processId": None, "rootUri": uri_of(fixtures),
                                   "capabilities": {"workspace": {f: {"refreshSupport": True} for f in REFRESHED}},
                                   "initializationOptions": {"entryFiles": [str(main)],
-                                                            "commands": ["goose.run", "goose.showInstantiations"]}})
+                                                            "commands": ["goosy.run", "goosy.showInstantiations"]}})
     client.send("initialized", {}, request=False)
 
     def open_fixture(path, text):
@@ -586,10 +586,10 @@ def check_lsp_protocol(exe, base):
                 command = lens["command"]
                 count = re.match(r"(\d+) instantiations?$", want)
                 if want == "Run":
-                    ok = command["command"] == "goose.run" and command["arguments"] == [uri]
+                    ok = command["command"] == "goosy.run" and command["arguments"] == [uri]
                 elif count:
                     ok = (len(lens["data"]) == int(count.group(1)) and
-                          command["command"] == "goose.showInstantiations" and command["arguments"][1] == lens["data"])
+                          command["command"] == "goosy.showInstantiations" and command["arguments"][1] == lens["data"])
                 else:
                     ok = want == "not instantiated" and lens["data"] == [] and command["command"] == ""
                 if not ok:
@@ -954,7 +954,7 @@ def check_lsp_protocol(exe, base):
     client.send("exit", request=False)
     code = client.p.wait(timeout=30)
     if code != 0:
-        raise RuntimeError(f"goose lsp exited with {code}:\n{tc.decode(client.p.stderr.read())}")
+        raise RuntimeError(f"goosy lsp exited with {code}:\n{tc.decode(client.p.stderr.read())}")
 
     # Two programs importing one module, both entry files of a client of
     # their own (docs/implementation.md §12): the module's twice is
@@ -1044,7 +1044,7 @@ def check_lsp_protocol(exe, base):
     two.send("exit", request=False)
     code = two.p.wait(timeout=30)
     if code != 0:
-        raise RuntimeError(f"goose lsp exited with {code}:\n{tc.decode(two.p.stderr.read())}")
+        raise RuntimeError(f"goosy lsp exited with {code}:\n{tc.decode(two.p.stderr.read())}")
     check_buffer_imports(exe, base / "buffer_imports")
     check_import_completion(exe, base / "import_completion")
     check_file_uris(exe, base / "file_uris", fail)
@@ -1414,7 +1414,7 @@ def check_unchanged_and_checkfree(exe, base, fail):
     client.send("exit", request=False)
     code = client.p.wait(timeout=30)
     if code != 0:
-        raise RuntimeError(f"goose lsp exited with {code}:\n{tc.decode(client.p.stderr.read())}")
+        raise RuntimeError(f"goosy lsp exited with {code}:\n{tc.decode(client.p.stderr.read())}")
 
 
 def check_import_hovers(client, fixtures, fail):
@@ -2217,4 +2217,4 @@ def check_position_encodings(exe, fixtures, fail):
         client.send("exit", request=False)
         code = client.p.wait(timeout=30)
         if code != 0:
-            raise RuntimeError(f"goose lsp exited with {code}:\n{tc.decode(client.p.stderr.read())}")
+            raise RuntimeError(f"goosy lsp exited with {code}:\n{tc.decode(client.p.stderr.read())}")

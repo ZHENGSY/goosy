@@ -1,17 +1,18 @@
-# Goose in other editors
+# Goosy in other editors
 
-The compiler is its own language server: `goose lsp` speaks the Language
+The compiler is its own language server: `goosy lsp` speaks the Language
 Server Protocol on stdin and stdout, so any editor with an LSP client can
-use it. VS Code has an [extension](../vscode/README.md) that starts it for
-you. For Neovim, Helix and Emacs, the configuration below is all that is
-needed.
+use it. The Goosy repository ships official VS Code and Zed extensions:
+[VS Code extension](../vscode/README.md) and [Zed extension](../zed/README.md),
+both named Goosy and including Goosy capability/refinement syntax support.
+For Neovim, Helix and Emacs, the configuration below is all that is needed.
 
-Every snippet starts `goose lsp` assuming the compiler is on PATH; if it
-is not, replace `goose` with the executable's full path. The server finds
-the standard library the way `goose check` does (`GOOSE_STDLIB`, or the
+Every snippet starts `goosy lsp` assuming the compiler is on PATH; if it
+is not, replace `goosy` with the executable's full path. The server finds
+the standard library the way `goosy check` does (`GOOSE_STDLIB`, or the
 `stdlib/` directory near the executable). For a compiler that is not in
 its source checkout, add `--stdlib` and the directory to the command:
-`goose lsp --stdlib /path/to/goose/stdlib`.
+`goosy lsp --stdlib /path/to/goosy/stdlib`.
 
 Besides diagnostics, the server answers hover (also on an `import`, a builtin type such as `i64`, and a type's suffix such as `[>..]` or `&`), go to definition and type
 definition, references, document highlights, rename (with prepare rename),
@@ -44,24 +45,24 @@ use their own GLSL grammar.
 Neovim 0.11 or later, in `init.lua`:
 
 ```lua
-vim.filetype.add({ extension = { goose = 'goose' } })
-vim.lsp.config('goose', {
-  cmd = { 'goose', 'lsp' },
-  filetypes = { 'goose' },
+vim.filetype.add({ extension = { goose = 'goosy', goosy = 'goosy' } })
+vim.lsp.config('goosy', {
+  cmd = { 'goosy', 'lsp' },
+  filetypes = { 'goosy' },
   root_markers = { '.git' },
   -- init_options = { entryFiles = { '/path/to/project/main.goose' } },
 })
-vim.lsp.enable('goose')
+vim.lsp.enable('goosy')
 ```
 
 On Neovim 0.10, start it from the filetype instead:
 
 ```lua
-vim.filetype.add({ extension = { goose = 'goose' } })
+vim.filetype.add({ extension = { goose = 'goosy', goosy = 'goosy' } })
 vim.api.nvim_create_autocmd('FileType', {
-  pattern = 'goose',
+  pattern = 'goosy',
   callback = function(ev)
-    vim.lsp.start({ name = 'goose', cmd = { 'goose', 'lsp' }, root_dir = vim.fs.root(ev.buf, { '.git' }) })
+    vim.lsp.start({ name = 'goosy', cmd = { 'goosy', 'lsp' }, root_dir = vim.fs.root(ev.buf, { '.git' }) })
   end,
 })
 ```
@@ -78,11 +79,11 @@ instantiations. To list the instantiations with `vim.lsp.codelens.run()`,
 give Neovim the command and tell the server that the client has it:
 
 ```lua
-vim.lsp.commands['goose.showInstantiations'] = function(command)
+vim.lsp.commands['goosy.showInstantiations'] = function(command)
   vim.ui.select(command.arguments[2], { prompt = 'Instantiations of ' .. command.arguments[1] }, function() end)
 end
--- and in vim.lsp.config('goose', ...):
---   init_options = { commands = { 'goose.showInstantiations' } },
+-- and in vim.lsp.config('goosy', ...):
+--   init_options = { commands = { 'goosy.showInstantiations' } },
 ```
 
 ## Helix
@@ -91,24 +92,24 @@ In `languages.toml` (in Helix's configuration directory, or `.helix/` in
 the project):
 
 ```toml
-[language-server.goose]
-command = "goose"
+[language-server.goosy]
+command = "goosy"
 args = ["lsp"]
 # config = { entryFiles = ["/path/to/project/main.goose"] }
 
 [[language]]
-name = "goose"
-scope = "source.goose"
-file-types = ["goose"]
+name = "goosy"
+scope = "source.goosy"
+file-types = ["goose", "goosy"]
 roots = [".git"]
 comment-token = "//"
 block-comment-tokens = { start = "/*", end = "*/" }
 indent = { tab-width = 4, unit = "    " }
-language-servers = ["goose"]
+language-servers = ["goosy"]
 
 [[grammar]]
-name = "goose"
-source = { path = "/absolute/path/to/goose/tree-sitter" }
+name = "goosy"
+source = { path = "/absolute/path/to/goosy/tree-sitter" }
 ```
 
 (`config` is what Helix sends as the initialization options.)
@@ -121,17 +122,17 @@ inlay hints with `display-inlay-hints = true` under `[editor.lsp]` in
 
 Syntax highlighting requires Helix 25.07 or newer: these queries rely on
 the last matching pattern winning, unlike Helix 25.01. Build the grammar
-from a Goose checkout and install the Helix queries (replace the paths as
+from a Goosy checkout and install the Helix queries (replace the paths as
 appropriate):
 
 ```sh
 hx --grammar build
-mkdir -p ~/.config/helix/runtime/queries/goose
-cp /absolute/path/to/goose/tree-sitter/queries/helix/*.scm \
-    ~/.config/helix/runtime/queries/goose/
-cp /absolute/path/to/goose/tree-sitter/queries/injections.scm \
-    ~/.config/helix/runtime/queries/goose/
-hx --health goose
+mkdir -p ~/.config/helix/runtime/queries/goosy
+cp /absolute/path/to/goosy/tree-sitter/queries/helix/*.scm \
+    ~/.config/helix/runtime/queries/goosy/
+cp /absolute/path/to/goosy/tree-sitter/queries/injections.scm \
+    ~/.config/helix/runtime/queries/goosy/
+hx --health goosy
 ```
 
 The generated parser is checked in, so building it requires a C compiler but
@@ -142,28 +143,28 @@ neither query. For syntax-based symbols on master, also install the shared
 tags query:
 
 ```sh
-cp /absolute/path/to/goose/tree-sitter/queries/tags.scm \
-    ~/.config/helix/runtime/queries/goose/
+cp /absolute/path/to/goosy/tree-sitter/queries/tags.scm \
+    ~/.config/helix/runtime/queries/goosy/
 ```
 
 Restart Helix after installing or updating the grammar and queries; update
-them together when pulling a newer Goose checkout.
+them together when pulling a newer Goosy checkout.
 
 ## Emacs
 
 With Eglot (built in since Emacs 29), in `init.el`:
 
 ```elisp
-(define-derived-mode goose-mode prog-mode "Goose"
+(define-derived-mode goosy-mode prog-mode "Goosy"
   (setq-local comment-start "// "))
-(add-to-list 'auto-mode-alist '("\\.goose\\'" . goose-mode))
+(add-to-list 'auto-mode-alist '("\\.goose\\'" . goosy-mode))
 (with-eval-after-load 'eglot
-  (add-to-list 'eglot-server-programs '(goose-mode "goose" "lsp")))
-(add-hook 'goose-mode-hook #'eglot-ensure)
+  (add-to-list 'eglot-server-programs '(goosy-mode "goosy" "lsp")))
+(add-hook 'goosy-mode-hook #'eglot-ensure)
 ```
 
 For entry files, the server program takes the options after the command:
-`'(goose-mode "goose" "lsp" :initializationOptions (:entryFiles ["/path/to/project/main.goose"]))`.
+`'(goosy-mode "goosy" "lsp" :initializationOptions (:entryFiles ["/path/to/project/main.goose"]))`.
 
 Eglot shows diagnostics through Flymake, hover and signature help in
 ElDoc, go to definition (`M-.`), references (`M-?`), rename
@@ -174,15 +175,18 @@ the newest Eglot, from GNU ELPA, highlights with semantic tokens too
 
 ## Zed and Gram
 
-Zed installs language support as extensions, and its registry has a Goose
-one: `goose` in the extensions page, source at
-https://github.com/ZHENGSY/goose-zed, which brings the grammar,
-highlighting, snippets and `goose lsp`. Gram, a fork of Zed, does not
-install from that registry; it takes an extension from a repository URL or
-a folder, and the same repository works there.
+Goosy's Zed extension is an official part of this repository under
+[`zed/`](../zed/README.md). It provides the Goosy tree-sitter grammar,
+highlighting, snippets, run tasks and the `goosy lsp` language server, and is
+named **Goosy** (extension id `goosy`).
 
-To use a compiler other than the one on PATH, such as one you built, set
-its path in `settings.json` as `lsp.goose.binary.path`. In Zed, document
+For local development, install it with **zed: install dev extension** and
+choose the repository's `zed/` directory (the extension source and languages
+are in the repo; `grammars/` and `extension.wasm` are local build artifacts).
+Gram, a fork of Zed, can install from the same folder or a repository URL.
+
+To use a compiler other than the one on PATH, such as one you built, set its
+path in `settings.json` as `lsp.goosy.binary.path`. In Zed, document
 highlights appear as the cursor rests on a name, go to type definition is
 `editor: go to type definition`, quick fixes are under `editor: toggle code
 actions` (`ctrl-.` or `cmd-.`), `editor: format selections` formats a range,
@@ -194,7 +198,7 @@ Entry files go in the server initialization options in `settings.json`:
 ```json
 {
   "lsp": {
-    "goose": {
+    "goosy": {
       "initializationOptions": { "entryFiles": ["/path/to/project/main.goose"] }
     }
   }
@@ -203,13 +207,13 @@ Entry files go in the server initialization options in `settings.json`:
 
 ## Formatting
 
-`goose format` rewrites files in the standard layout: indentation, the
+`goosy format` rewrites files in the standard layout: indentation, the
 spaces between tokens, blank lines and trailing commas, with the line
 breaks left where they are. As with gofmt, the types and `=`s of a run of
 declarations (consecutive `const`s, a struct's fields) line up in columns. It takes files and directories (a directory
 stands for the `.goose` files under it), and with none, or `-`, formats
 standard input to standard output. A file that does not parse is left as
-it is and its errors printed, with exit status 2; `goose format --check`
+it is and its errors printed, with exit status 2; `goosy format --check`
 writes nothing and lists the files that are not formatted, with exit
 status 1, for a CI step or a commit hook.
 
@@ -234,21 +238,21 @@ entry above formats on save.
 In Emacs, `eglot-format-buffer` formats; to format on save:
 
 ```elisp
-(add-hook 'goose-mode-hook
+(add-hook 'goosy-mode-hook
           (lambda () (add-hook 'before-save-hook #'eglot-format-buffer nil t)))
 ```
 
-Without the language server, an editor can run `goose format -` on the
+Without the language server, an editor can run `goosy format -` on the
 buffer instead: with [conform.nvim](https://github.com/stevearc/conform.nvim)
 in Neovim, say,
 
 ```lua
 require('conform').setup({
-  formatters = { goose = { command = 'goose', args = { 'format', '-' }, stdin = true } },
-  formatters_by_ft = { goose = { 'goose' } },
+  formatters = { goosy = { command = 'goosy', args = { 'format', '-' }, stdin = true } },
+  formatters_by_ft = { goosy = { 'goosy' } },
   format_on_save = { timeout_ms = 2000 },
 })
 ```
 
-or `formatter = { command = "goose", args = ["format", "-"] }` in Helix's
+or `formatter = { command = "goosy", args = ["format", "-"] }` in Helix's
 `[[language]]` entry.
