@@ -322,6 +322,35 @@ and the runnable `samples/46_goosy_capability_patterns.goose`:
 - M10 ergonomics: ordinary UFCS functions with `uses`, explicit build-variant
   bundles, compiler-derived interface metadata.
 
+### Compiler IR and DSL hosting (design / staged proposal)
+
+New research notes propose a Nim-3-style layered compiler representation
+(NIF-like serializable frontend, typed Common IR, backend lowering) and
+hosting logic/probabilistic DSLs. Classification and staged steps are recorded
+in [`goosy-ir-dsl-design.md`](goosy-ir-dsl-design.md):
+
+- **Compiler-internal (not language syntax):** Stage 1 stable frontend IR /
+  NIF-like schema; Stage 2 Common IR with explicit capability elaboration
+  before erasure; Stage 3 optional backend boundary (C remains baseline).
+- **Package-level (working examples now):** `packages/logic/` (fixed arrays,
+  binary relations, transitive closure) and `packages/prob/` (Bernoulli
+  likelihood/posterior, normalization, weighted/Beta means), with samples 49
+  and 50.
+- **Tooling:** frontend IR schema aligns with existing dump/roundtrip, LSP,
+  tree-sitter and `capaudit.py`.
+- Admission rule still applies: no macro system, type-level computation,
+  incremental-compilation promise or runtime capability dictionary.
+
+### Variant types and pattern matching (assessment)
+
+The Variant Type / Pattern Matching proposal largely overlaps Goose's existing
+closed `enum` + exhaustive `match`; details and admission-gated gaps are in
+[`goosy-variant-patterns-assessment.md`](goosy-variant-patterns-assessment.md).
+Existing syntax is demonstrated by `samples/51_goosy_variant_patterns.goose`.
+Do not add duplicate `type = |` syntax. Nested/struct patterns and guards are
+language-level candidates only if a repeated need passes the admission rule;
+refinement-aware exhaustiveness stays deferred.
+
 ### Candidate classification (no committed new milestones)
 
 | Class | Items |

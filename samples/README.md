@@ -122,6 +122,9 @@ run as part of the test suite.
 | [46_goosy_capability_patterns](46_goosy_capability_patterns.goose) | M6–M10 realizations on the curated feature set: capability-bundle union/subset, read-only projection via an ordinary capability interface, local provider replacement, UFCS capability-restricted extension, and claims-based capability audit. |
 | [47_goosy_capkit_trace](47_goosy_capkit_trace.goose) | Library-level capability support from the ordinary `packages/capkit` package: runtime provenance trace for mock implementations, deterministic test clock, local `provide` and nested-function binding. Compile-time capability contracts still do the authority checking. |
 | [48_goosy_capkit_mocks](48_goosy_capkit_mocks.goose) | A single MockBundle implementation namespace for a build-variant capability bundle (Test/Prod), with overloaded operations, capkit Fs/Env/Stdio mocks and runtime provenance events. |
+| [49_goosy_logic_package](49_goosy_logic_package.goose) | Logic/Datalog-style package example: fixed binary relation facts, fixed-point transitive closure, and neighbour queries via ordinary package code. |
+| [50_goosy_prob_package](50_goosy_prob_package.goose) | Probability package example: posterior update, weight normalization, weighted mean and Beta posterior mean with fixed-size values. |
+| [51_goosy_variant_patterns](51_goosy_variant_patterns.goose) | Existing Goose `enum` + `match` already covers closed variants, inline payloads, exhaustiveness and nested matching via explicit nested matches. |
 
 ## Blood 0.0.27 example adaptations
 

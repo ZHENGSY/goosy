@@ -13,6 +13,9 @@ Capability interface design: [M4 design note](goosy-m4-design.md).
 Contextual contracts design: [M5 design note](goosy-m5-design.md).
 Research synthesis and semantics:
 [capability system specification](goosy-capability-system-spec.md).
+Compiler IR and DSL hosting design: [goosy-ir-dsl-design.md](goosy-ir-dsl-design.md).
+Variant types and pattern matching assessment:
+[goosy-variant-patterns-assessment.md](goosy-variant-patterns-assessment.md).
 
 Practical comparison: [What Goosy can do that Goose cannot](goosy-beyond-goose.md)
 and its companion blogs [Goosy: What You Gain on Top of Goose's Zero-Runtime-Cost Model](blog-goosy-beyond-goose-en.md)
@@ -619,6 +622,16 @@ research synthesis and M6–M10 plan.
   capability trace/mock clock example.
 - `samples/48_goosy_capkit_mocks.goose` — package-level Fs/Env/Stdio mocks,
   build-variant capability bundle, overloaded provider, and provenance trace.
+- `samples/49_goosy_logic_package.goose` — package-level logic/Datalog-style
+  relation engine (`packages/logic`).
+- `samples/50_goosy_prob_package.goose` — package-level probabilistic modeling
+  primitives (`packages/prob`).
+- `samples/51_goosy_variant_patterns.goose` — existing Goose `enum` + `match`
+  covering closed variants, exhaustive matching and nested matching.
+- `packages/logic/` and `packages/prob/` — ordinary Goose packages for
+  library-level DSL engines.
+- `docs/goosy-ir-dsl-design.md` and `docs/goosy-variant-patterns-assessment.md`
+  — IR/DSL hosting plan and Variant/Pattern Matching assessment.
 - `test/typing/goosy_capability_alias.goose` — capability alias via ordinary
   forwarding interface.
 - `packages/capkit/` — ordinary Goose package for library-level capability
