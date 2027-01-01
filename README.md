@@ -285,6 +285,11 @@ than a runtime-handler equivalence.
 - `docs/goosy-compiler-tech-selection.md` and
   `docs/goosy-compiler-semantic-contract.md` — compiler architecture selection,
   HIR/Core IR/Semantic Facts plan, and cross-layer semantic contract.
+- `docs/goosy-design-boundaries.md` /
+  `docs/goosy-design-boundaries-zh.md` — what applications and domains are not
+  design targets of Goose/Goosy, with the memory-model reality behind them.
+- `docs/goosy-memory-bounds-assessment.md` — assessment of opt-in memory bound
+  reporting, runtime watermarks, and bounded mode (Proposed, not committed).
 - `docs/goosy-m2-design.md` — M2 research, soundness boundary, shipped
   refinement improvements, and deferred items.
 - `docs/goosy-beyond-goose.md` — what Goosy can enforce or express that

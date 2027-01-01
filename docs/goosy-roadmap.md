@@ -386,6 +386,29 @@ capability handles, safety comes from function-type checking and static
 resolution; compiler analyses derive diagnostics from existing call data when
 a concrete diagnostic need appears.
 
+### Memory bounds and resource predictability (Proposed)
+
+Assessment note: [`goosy-memory-bounds-assessment.md`](goosy-memory-bounds-assessment.md).
+Domain boundaries: [`goosy-design-boundaries.md`](goosy-design-boundaries.md)
+and [`goosy-design-boundaries-zh.md`](goosy-design-boundaries-zh.md).
+
+Goose computes the structural bound (how many data stacks can be live at
+once) statically; capacity bounds and physical-memory bounds depend on input,
+control flow, platform commit policy, and concurrency. Goosy does **not**
+promise bounded memory for every program. The proposed opt-in direction, in
+order, is:
+
+1. an opt-in compile-time memory report that classifies each data stack as
+   bounded or unknown/unbounded with reasons (no codegen or ABI change);
+2. opt-in runtime watermark/peak observation built on existing bump pointers
+   and `--stacks`/`trim_memory` diagnostics (off by default);
+3. only later, after separate design review, an opt-in bounded execution mode
+   with budget checks at page/chunk granularity.
+
+Recoverable OOM in the default mode and a general static guarantee that every
+program is bounded are **not** goals: they conflict with the bump-pointer
+no-capacity-check model, abort semantics, and the zero-runtime-cost invariant.
+
 ## Deferred and non-goals
 
 | Item | Status | Reason |
@@ -397,6 +420,7 @@ a concrete diagnostic need appears.
 | `trait`/`impl`/`@derive` typeclass system | **Deferred** | Goose has generics, overloading, tag dispatch, UFCS, enums and match; a second polymorphism system would enlarge the fork and sync surface. |
 | Ownership/borrow/region, arena, task-service, FFI capability ledger | **Non-goal** | Goose has its own data-stack memory model, threads/coroutines, and FFI boundary; porting Blood's system would change the foundation. |
 | Runtime refinement traps matching Blood `Percent(101)` | **Non-goal** | Goosy deliberately rejects invalid constants at compile time instead. |
+| Recoverable OOM and budget enforcement in the default memory model | **Non-goal** for the default mode | Data-stack growth is a bump with no capacity check; guard pages/commit refusal abort. Only an explicit opt-in bounded mode is a possible future design; see [`goosy-memory-bounds-assessment.md`](goosy-memory-bounds-assessment.md). |
 
 ## Reporting status
 

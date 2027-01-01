@@ -17,6 +17,11 @@ Upstream sync procedure and conflict map: [goosy-sync.md](goosy-sync.md).
 Compiler IR and DSL hosting design: [goosy-ir-dsl-design.md](goosy-ir-dsl-design.md).
 Variant types and pattern matching assessment:
 [goosy-variant-patterns-assessment.md](goosy-variant-patterns-assessment.md).
+Design boundaries (what Goose/Goosy are not designed for):
+[goosy-design-boundaries.md](goosy-design-boundaries.md) (English) /
+[goosy-design-boundaries-zh.md](goosy-design-boundaries-zh.md) (Chinese).
+Memory bound analysis and OOM handling assessment:
+[goosy-memory-bounds-assessment.md](goosy-memory-bounds-assessment.md).
 
 Practical comparison: [What Goosy can do that Goose cannot](goosy-beyond-goose.md)
 and its companion blogs [Goosy: What You Gain on Top of Goose's Zero-Runtime-Cost Model](blog-goosy-beyond-goose-en.md)

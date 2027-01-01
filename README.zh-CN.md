@@ -148,6 +148,11 @@ Goosy 刻意**没有**实现的部分：
 - `docs/goosy-compiler-tech-selection.md` 与
   `docs/goosy-compiler-semantic-contract.md` — 编译器架构选型、HIR/Core IR/
   Semantic Facts 计划与跨层语义契约。
+- `docs/goosy-design-boundaries.md` /
+  `docs/goosy-design-boundaries-zh.md` — Goose/Goosy 不适合的应用类型与领域
+  （设计目标边界），以及其背后的内存模型现实。
+- `docs/goosy-memory-bounds-assessment.md` — 可选择开启的内存上界报告、
+  运行时水位分析与有界模式的评估（Proposed，未承诺实现）。
 - `docs/goosy-m2-design.md` — M2 研究、可靠性边界、已交付的细化改进与推迟项。
 - `docs/goosy-beyond-goose.md` — Goosy 能做到或强制约束而 Goose 不能的内容，含并排示例与限制。
 - `docs/blog-scala-blood-goosy.md` — 关于 Goosy 能力与细化背后 Scala/Blood 思想的技术博客，以及刻意舍弃的部分。
