@@ -92,7 +92,7 @@ function binaryExpressions(operand) {
 }
 
 module.exports = grammar({
-  name: 'goose',
+  name: 'goosy',
 
   word: $ => $.identifier,
 
@@ -102,7 +102,7 @@ module.exports = grammar({
   // `return`, `from` is the keyword only where a name follows it, as the
   // compiler decides, which a regular token cannot look ahead for: there the
   // scanner reads it as one of these two.
-  externals: $ => [$.block_comment, $._return_from, $._from_name],
+  externals: $ => [$.block_comment, $._return_from, $._from_name, $._provide_kw],
 
   supertypes: $ => [$._expression, $._type],
 
@@ -135,6 +135,7 @@ module.exports = grammar({
       $.struct_declaration,
       $.enum_declaration,
       $.type_alias_declaration,
+      $.capability_declaration,
       $.function_declaration,
       $.extern_block,
       $.variable_declaration,
@@ -156,11 +157,13 @@ module.exports = grammar({
 
     import_path: $ => sep1($.identifier, '.'),
 
-    // `name`, `ns::name`, or `::name`.
+    // `name`, `ns::name`, `::name`, or a chain such as the Goosy namespaced
+    // capability provider `ns::Cap::fn` and `::ns::Cap::fn`.
     scoped_identifier: $ => seq(
       optional(field('namespace', $.identifier)),
       '::',
       field('name', $.identifier),
+      repeat(seq('::', field('middle', $.identifier))),
     ),
 
     _qualified_name: $ => choice($.identifier, $.scoped_identifier),
@@ -206,12 +209,69 @@ module.exports = grammar({
       optional(field('body', $.field_declaration_list)),
     ),
 
+    // `type Month = u8 where self >= 1 && self <= 12;`: a scalar alias with
+    // a compile-time refinement predicate over `self`.
     type_alias_declaration: $ => seq(
       'type',
       field('name', $._qualified_name),
       '=',
       field('type', $._type),
+      optional(seq('where', field('predicate', $._expression))),
       ';',
+    ),
+
+    // Goosy capabilities: `cap Clock;`, a named bundle
+    // `cap Io = { Clock, Fs };`, or an interface
+    // `cap Clock { fn now() -> u64; }`.
+    capability_declaration: $ => seq(
+      'cap',
+      field('name', $._qualified_name),
+      choice(
+        ';',
+        seq('=', field('bundle', $.capability_bundle), ';'),
+        seq(field('interface', $.capability_interface), optional(';')),
+      ),
+    ),
+
+    capability_bundle: $ => seq('{', commaSep($._qualified_name), '}'),
+
+    capability_interface: $ => seq('{', repeat($.capability_operation), '}'),
+
+    capability_operation: $ => prec(1, seq(
+      'fn',
+      field('name', $.identifier),
+      field('parameters', $.capability_parameters),
+      optional(seq('->', choice(
+        field('result', $._type),
+        seq('(', commaSep(field('result', $._type)), ')'),
+      ))),
+      ';',
+    )),
+
+    // Interface parameters may omit the name: `fn write(data: u8[:]) -> bool;`
+    // and `fn write(u8[:]) -> bool;` are both accepted.
+    capability_parameters: $ => seq('(', commaSep($.capability_parameter), ')'),
+
+    capability_parameter: $ => choice(
+      seq(field('name', $.identifier), ':', field('type', $._type)),
+      field('type', $._type),
+    ),
+
+    // `uses { Clock, Fs }`: the capabilities a function or function type may
+    // use. Generic parameters (`uses { F }`) are ordinary names here.
+    uses_clause: $ => seq('uses', '{', commaSep($._qualified_name), '}'),
+
+    // `provide { Clock = MockClock, Fs = MockFs }`: static lexical bindings
+    // from a capability to an implementation namespace. `provide` is an
+    // external token so a variable named `provide` still parses as a name.
+    provide_clause: $ => seq(alias($._provide_kw, 'provide'), $.provide_bindings),
+
+    provide_bindings: $ => seq('{', commaSep($.provide_binding), '}'),
+
+    provide_binding: $ => seq(
+      field('capability', $._qualified_name),
+      '=',
+      field('implementation', $._qualified_name),
     ),
 
     type_parameters: $ => seq('<', commaSep1(choice($.type_parameter, $.integer_parameter)), '>'),
@@ -236,6 +296,12 @@ module.exports = grammar({
       // A coroutine's: what it yields, and what a resume passes it.
       optional(seq('yield', field('yields', $._type))),
       optional(seq('resume', field('resumes', $._type))),
+      // Goosy: static capability requirements and lexical provisions, after
+      // the result list (and coroutine clauses) and before requires/ensures.
+      repeat(choice(
+        field('uses', $.uses_clause),
+        field('provides', $.provide_clause),
+      )),
       // What every call must establish, and what every return of it does. The
       // compiler wants at most one of each, in this order: one rule for both
       // keeps their expressions in the same parser states.
@@ -368,6 +434,8 @@ module.exports = grammar({
           field('result', $._type),
           seq('(', commaSep(field('result', $._type)), ')'),
         ))),
+        // `F: fn() -> u64 uses { Clock }`: a capability-bounded function type.
+        optional(field('uses', $.uses_clause)),
       )),
     )),
 
@@ -440,6 +508,7 @@ module.exports = grammar({
 
     _statement: $ => choice(
       $.variable_declaration,
+      $.provide_statement,
       $.function_declaration,
       $.const_for_statement,
       $.const_if_statement,
@@ -455,6 +524,13 @@ module.exports = grammar({
     ),
 
     expression_statement: $ => seq(choice($._value_expression, $._jump_expression), ';'),
+
+    // Local lexical provision: `provide { Clock = MockClock } { ... }`.
+    provide_statement: $ => seq(
+      alias($._provide_kw, 'provide'),
+      $.provide_bindings,
+      field('body', $.block),
+    ),
 
     empty_statement: _ => ';',
 

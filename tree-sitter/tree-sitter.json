@@ -2,16 +2,16 @@
   "$schema": "https://tree-sitter.github.io/tree-sitter/assets/schemas/config.schema.json",
   "grammars": [
     {
-      "name": "goose",
-      "camelcase": "Goose",
-      "title": "Goose",
-      "scope": "source.goose",
+      "name": "goosy",
+      "camelcase": "Goosy",
+      "title": "Goosy",
+      "scope": "source.goosy",
       "path": ".",
       "file-types": ["goose"],
       "highlights": "queries/highlights.scm",
       "injections": "queries/injections.scm",
       "tags": "queries/tags.scm",
-      "injection-regex": "^goose$"
+      "injection-regex": "^goosy?$"
     }
   ],
   "metadata": {

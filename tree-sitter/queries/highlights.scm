@@ -20,6 +20,8 @@
 (namespace_alias target: (identifier) @module)
 (import_path (identifier) @module)
 (scoped_identifier namespace: (identifier) @module)
+; A Goosy namespaced capability provider's middle segment: `ns::Cap::fn`.
+(scoped_identifier middle: (identifier) @type)
 
 (function_declaration name: (identifier) @function)
 (function_declaration name: (scoped_identifier name: (identifier) @function))
@@ -38,6 +40,18 @@
 (enum_declaration name: (scoped_identifier name: (identifier) @type))
 (type_alias_declaration name: (identifier) @type)
 (type_alias_declaration name: (scoped_identifier name: (identifier) @type))
+(capability_declaration name: (identifier) @type)
+(capability_declaration name: (scoped_identifier name: (identifier) @type))
+(capability_operation name: (identifier) @function)
+(capability_parameter name: (identifier) @variable.parameter)
+(capability_bundle (identifier) @type)
+(capability_bundle (scoped_identifier name: (identifier) @type))
+(uses_clause (identifier) @type)
+(uses_clause (scoped_identifier name: (identifier) @type))
+(provide_binding capability: (identifier) @type)
+(provide_binding capability: (scoped_identifier name: (identifier) @type))
+(provide_binding implementation: (identifier) @module)
+(provide_binding implementation: (scoped_identifier name: (identifier) @module))
 (type_parameter name: (identifier) @type)
 (integer_parameter name: (identifier) @constant)
 (named_type name: (identifier) @type)
@@ -102,6 +116,16 @@
   "in"
   "upto"
 ] @keyword
+
+; Goosy's contract keywords. They are contextual in the compiler, but this
+; grammar produces dedicated nodes/tokens for them, so they highlight here.
+[
+  "cap"
+  "where"
+] @keyword
+
+"uses" @keyword
+"provide" @keyword
 
 "as" @keyword.operator
 
