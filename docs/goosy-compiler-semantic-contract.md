@@ -58,7 +58,36 @@ Core IR is valid only when:
 7. all value/definition types and relationships are consistent;
 8. every retained semantic fact has a traceable origin/stable ID.
 
-## 4. Review and versioning rules
+
+## 4. Adapter extraction and migration gates
+
+- **Adapter Extraction Rule:** adapters/HIR extraction read semantic results
+  already determined by the existing compiler; they must not re-run name
+  resolution, capability resolution, typechecking, realization/refinement
+  evaluation, or generic semantic derivation. HIR is a product of semantic
+  analysis; Core IR is the execution representation after semantics are fixed.
+- **Generic policy:** HIR must represent Generic Definition -> Generic
+  Application -> Instantiation State -> Concrete Specialization without forcing
+  all generics to be monomorphized on entry; Core IR declares allowed generic
+  representation and the owning instantiation stage.
+- **Semantic Facts flow:** Compiler semantic decisions -> Semantic Facts ->
+  claims / capaudit / explain / hashes / diagnostics / cache. Tools are
+  consumers, not independent semantic interpreters.
+- **P0.2 transition gate:** the same program's existing compiler results and
+  HIR adapter must agree on types/names, generic instantiation state,
+  declared/effective uses, provide scope/bindings, bundle expansion,
+  refinement declaration/validation state, function-value capability
+  propagation, and FFI ABI metadata. Identical generated C is not required at
+  this gate.
+- **Core IR migration gate:** M1 AST -> HIR -> Core IR with existing backend;
+  M2 Optimizer consumes Core IR; M3 CodeGen consumes Core IR and AST no longer
+  carries execution representation. Core IR is not the execution hub before M3.
+- **Fingerprint/cache separation:** Semantic Fingerprint identifies normalized
+  semantic content; Cache Key adds compiler/schema/pass/target/environment
+  factors. Canonical serialization order and version rules are part of the
+  contract.
+
+## 5. Review and versioning rules
 
 - **P0.1 gate:** no HIR/Core IR implementation starts before this contract is
   accepted by the maintainers.

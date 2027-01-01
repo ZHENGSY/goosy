@@ -205,6 +205,83 @@ the original requirement, expanded bundle set, provider binding, and
 resolution provenance remain in Semantic Facts for diagnostics, `--claims`,
 audit, hashes, cache, and `explain`.
 
+### 3.6 Adapter-extraction strategy (selected implementation path)
+
+Goosy already has a working compiler pipeline (Source -> AST/Node/SFunction ->
+FnSpec specialization -> Optimizer/BCE -> CodeGen -> C). The target HIR/Core IR
+architecture is therefore reached by **adapter extraction, not rewriting**.
+
+**Adapter Extraction Rule:** an adapter must read the semantic results the
+existing compiler already determined, not reimplement them. In particular,
+capability resolution stays in `resolve.h`/`typecheck_calls.h`; the HIR adapter
+extracts resolved capabilities/provisions/types/refinements from the existing
+AST/typechecker. This avoids a second semantic authority producing a different
+verdict from the compiler or semantically inconsistent facts/C output.
+
+Staged extraction workflow:
+
+1. Read existing compiler semantic results (post-typecheck AST, capabilities,
+   provisions, FnSpecs, claims metadata).
+2. Convert those results into structured HIR nodes.
+3. Validate HIR invariants/structure and fact cross-references.
+4. Keep the existing Optimizer and CodeGen unchanged initially.
+5. Gradually switch optimization and codegen inputs to Core IR.
+
+### 3.7 Semantic authority map and generic HIR policy
+
+| Information | Authority / source | HIR treatment |
+|---|---|---|
+| Syntax, original spellings, comments, parse-time structure | Parser / Frontend AST | Preserved as source facts/source spans; unresolved names remain outside HIR |
+| Resolved declarations, names, scopes, aliases | Resolver (`resolve.h`) | Read resolved results; HIR never re-resolves |
+| Types, layouts, generic bounds, checks | Typechecker (`typecheck*.h`) | Typed HIR values are extracted from annotated nodes/`FnSpec` |
+| Generic applications and concrete specializations | `FnSpec` specialization + generic bindings/fn-values | Generic definition -> application -> instantiation state -> concrete specialization; `FnSpec` is not blindly the whole HIR and HIR need not force every generic to be monomorphized on entry |
+| Capability contracts/provisions/bundle expansion | `resolve.h`/`typecheck_calls.h` + `SFunction::caps`/`provides`/`uses_written`/audit entries | Semantic requirements/provisions/resolutions become facts; Core IR only direct calls |
+| Refinement declaration/evaluation | `resolve.h`/`goosy.h` (`SAlias::where`, `refinebase`, `TypeExpr::refine`) | Alias/base/predicate/validation-state facts; runtime values still respect trust boundary |
+| Derived analysis (call paths, bounds, cache deps) | Later analysis/fact database | Derived facts; never redefines core language semantics |
+
+Generic HIR representation policy: represent the chain
+
+```text
+Generic Definition -> Generic Application -> Instantiation State -> Concrete Specialization
+```
+
+without requiring full monomorphization at HIR entry. Today's `FnSpec`
+specialization metadata (`argtypes`, `bindings`, `fnvals`, results) is the
+existing observation of concrete instantiations; Core IR must state which
+generic forms remain allowed and which stage owns instantiation.
+
+### 3.8 Semantic Facts generation flow (single source)
+
+Semantic Facts must originate from compiler semantic decisions, not from
+independent tool logic:
+
+```text
+Compiler Semantic Decisions
+           │
+           ▼
+     Semantic Facts
+       /    |    \
+   claims  capaudit  explain / hashes / diagnostics / cache
+```
+
+Not `Compiler -> claims.h`, `Compiler -> capaudit.py`, `Compiler -> explain`
+as independent semantic interpreters. Source generation timing, stable IDs and
+consumer contract are P0.2 acceptance items; tools consume the same facts.
+
+### 3.9 Core IR migration milestones (avoid export-only Core IR)
+
+Generating Core IR as an extra export while Optimizer still mutates AST and
+CodeGen still reads AST does not make Core IR the execution hub. Required
+milestones:
+
+| Milestone | State | Acceptance |
+|---|---|---|
+| **M1** | AST -> HIR -> Core IR; existing Optimizer/CodeGen keep working | Core IR extraction + differential tests; no backend switch yet |
+| **M2** | Optimizer consumes Core IR instead of mutating AST | optimization passes have explicit Core IR contracts; C output preserved |
+| **M3** | CodeGen consumes Core IR; AST no longer execution representation | AST ends at HIR/Semantic layer; Core IR is the unique execution/optimization hub |
+
+Only at M3 is the Core IR architecture claim satisfied.
+
 ## 4. Decision table for all material recommendations
 
 | Topic | Decision | Reason / phase |
@@ -235,6 +312,35 @@ audit, hashes, cache, and `explain`.
 | Contract/interface hash cache | **Adopt design (P1)** | Three hashes: contract, capability interface, body/implementation; cache soundness tests. |
 
 ## 5. Hash and incremental cache design decision
+
+### 5.0 Semantic Fingerprint Model versus Cache Key
+
+Do not immediately turn every hash into independent cache-system machinery.
+First define a unified **Semantic Fingerprint Model**: canonical identifiers of
+normalized semantic content:
+
+```text
+Semantic Fingerprint
+├── Source Fingerprint
+├── Contract Fingerprint
+│   ├── Signature
+│   ├── Effective Capabilities
+│   ├── Refinements
+│   └── ABI
+├── Capability Fingerprint
+├── Body Fingerprint
+└── Dependency Fingerprint
+```
+
+A **Cache Key** is a Fingerprint plus environment factors: compiler semantic
+version, HIR/Core IR schema versions, pass implementation/version, target
+platform/ABI, optimization/check configuration, package dependency versions,
+toolchain version. Keep the two concepts separate so "program semantics
+changed", "compiler implementation changed" and "target changed" remain
+distinguishable in invalidation reasons. Canonical serialization order,
+normalization rules and schema/version rules must be specified; a correct
+formula with unstable serialization is not stable. The P0.2 `--hir-json` slice
+does not imply fingerprint/cache implementation yet.
 
 ### 5.1 Hash dependency structure
 
@@ -509,6 +615,26 @@ The review-adjusted implementation baseline:
   produce identical dumps/claims/C; fact schema has documented origin/scope/
   derivation/status; current AST adapter produces it.
 
+#### P0.2 transition acceptance gate (existing flow vs HIR adapter)
+
+Before P0.3, the same program's existing compiler results and HIR Adapter must
+agree on semantics. First matrix (does not require identical generated C yet):
+
+| Test target | Consistency check |
+|---|---|
+| Ordinary functions | types and name resolution agree |
+| Generic functions | instantiation state/bindings agree |
+| `uses` | capability requirement (declared/effective) agrees |
+| `provide` | scope and binding/provision results agree |
+| Bundle | normalized expansion agrees |
+| Refinement | base/predicate/validation state agrees |
+| Function value | capability/contextual-bound propagation agrees |
+| FFI | ABI metadata (symbol/dylib/pure/export) agrees |
+
+The minimal P0.2 slice implements this matrix in `test/hir/p0_2_slice.goose`
+and `tools/hir_check.py` (comparing `--hir-json` with `--claims-json` and
+checking facts/catalog/specialization/FFI/refinement/bundle coverage).
+
 ### P0.3 — Goosy Core IR + lowering contract
 
 - Define core nodes for values, calls/control flow, memory/data-stack classes,
@@ -656,9 +782,11 @@ therefore be additive extraction layers, not a big-bang rewrite.
 - **Transition acceptance:** `tools/hir_check.py` compares `--hir-json` against
   existing `--claims-json` on `test/hir/p0_2_slice.goose`,
   `samples/46_goosy_capability_patterns.goose` and
-  `test/typing/goosy_provide_contextual_names.goose`, and verifies fact
-  cross-references/origins/statuses and generic instantiation facts;
-  `tools/sync_check.py` runs it as a gate.
+  `test/typing/goosy_provide_contextual_names.goose`, verifies fact
+  cross-references/origins/statuses and generic instantiation facts, and
+  explicitly covers the P0.2 matrix (ordinary/generic/uses/provide/bundle/
+  refinement/function value/FFI) on the slice fixture; `tools/sync_check.py`
+  runs it as a gate.
 - **Unchanged:** Optimizer, BCE, CodeGen, C output, language syntax, runtime.
 - **Known slice limits to continue in P0.2:** full expression/statement body HIR
   and typed expression facts; source spelling of expanded header `provide`

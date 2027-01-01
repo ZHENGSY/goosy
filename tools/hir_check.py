@@ -227,6 +227,30 @@ def check_one(exe: str, source: Path, failures: list[str]) -> None:
         if ref.get("predicate") and rid not in subjects_with("refinementPredicate", ref["predicate"]):
             fail(f"missing refinementPredicate fact {rid}")
 
+    # P0.2 transition matrix coverage on the dedicated slice fixture.
+    if source.name == "p0_2_slice.goose":
+        caps_by_name = {c["name"]: c for c in hir["capabilities"]}
+        if caps_by_name.get("Io", {}).get("kind") != "bundle" or \
+                caps_by_name.get("Io", {}).get("members") != ["Clock", "Fs"]:
+            fail("slice: bundle Io expansion not represented")
+        if not any(r["qualifiedName"] == "Port" and r["baseType"] == "u32" and r.get("predicate")
+                   for r in hir["refinements"]):
+            fail("slice: refinement Port not represented")
+        fns_by_name = {f["name"]: f for f in hir["functions"]}
+        if not fns_by_name.get("apply", {}).get("generic") or \
+                not fns_by_name.get("bounded", {}).get("generics"):
+            fail("slice: generic functions/bounds not represented")
+        if not any("F" in [b["name"] for b in sp["bindings"]] or
+                   any(v["name"] == "F" for v in sp["fnValues"])
+                   for sp in hir["specializations"]):
+            fail("slice: generic specialization/application not represented")
+        cnow = fns_by_name.get("c_now", {})
+        if not cnow.get("ffi", {}).get("isExtern") or cnow.get("ffi", {}).get("symbol") != "c_now":
+            fail("slice: FFI extern metadata not represented")
+        wp = fns_by_name.get("with_provide", {})
+        if not any(p["cap"] == "Clock" and p["impl"] == "MockClock" for p in wp.get("provides", [])):
+            fail("slice: resolved provide binding not represented")
+
 
 def main() -> int:
     ap = argparse.ArgumentParser()
