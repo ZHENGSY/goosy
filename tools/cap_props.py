@@ -150,6 +150,39 @@ fn main() {
 """,
         "7 7",
     ),
+    (
+        "coroutine_body_requires_caller_capability",
+        False,
+        """
+cap Clock;
+fn Clock::now() -> u64 uses { Clock } { return 10; }
+coro fn tick() yield u64 uses { Clock } { yield Clock::now(); }
+fn main() { var c = tick {}; let v = resume(c); print(v); }
+""",
+        "",
+    ),
+    (
+        "thread_spawn_requires_caller_capability",
+        False,
+        """
+cap Clock;
+fn Clock::now() -> u64 uses { Clock } { return 10; }
+thread_fn worker() uses { Clock } { print(Clock::now()); }
+fn main() { let t = thread_spawn(worker); thread_wait(t); }
+""",
+        "",
+    ),
+    (
+        "namespaced_capability_roundtrip",
+        True,
+        """
+namespace app;
+cap Clock;
+fn app::Clock::now() -> u64 uses { app::Clock } { return 10; }
+fn ::main() uses { app::Clock } { print(app::Clock::now()); }
+""",
+        "10",
+    ),
 ]
 
 

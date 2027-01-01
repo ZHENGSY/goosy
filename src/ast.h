@@ -3178,9 +3178,11 @@ struct NameRef {
 };
 
 inline NameRef SplitName(string_view name, string_view usens) {
-    auto pos = name.find("::");
+    auto pos = name.rfind("::");
     if (pos == string_view::npos) return { name, usens, false };
-    return { name.substr(pos + 2), name.substr(0, pos), true };
+    auto ns = name.substr(0, pos);
+    if (ns.starts_with("::")) ns.remove_prefix(2);
+    return { name.substr(pos + 2), ns, true };
 }
 
 // The leaf of `::name`, for the builtins, which are global; any other

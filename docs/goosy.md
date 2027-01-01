@@ -603,6 +603,16 @@ research synthesis and M6–M10 plan.
 - `test/typing/goosy_bundle_normalization.goose` — bundle flattening and
   duplicate normalization.
 - `test/typing/goosy_refine_trust_boundary.goose` — refinement trust boundary.
+- `test/typing/goosy_namespaced_capability.goose` — namespaced capability
+  operations (`app::Clock::now`).
+- `test/typing/goosy_linear_capability.goose`,
+  `goosy_coro_capability.goose`, `goosy_thread_capability.goose`,
+  `goosy_defer_capability.goose` — capability composition with linear handles,
+  coroutines, threads, and defer.
+- `test/packages/pkg_capmod.goose` — capability/interface declared in an
+  imported package.
+- `test/errors_tc/goosy_*_capability_missing.goose` — missing capability
+  rejection for linear/coroutine/thread/defer/extern paths.
 - `samples/45_goosy_context_contracts.goose` — M5 contextual contract sample.
 - `samples/46_goosy_capability_patterns.goose` — M6–M10 realization patterns.
 - `samples/47_goosy_capkit_trace.goose` — package-level `capkit` runtime

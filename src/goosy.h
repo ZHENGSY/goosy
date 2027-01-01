@@ -47,6 +47,7 @@ inline string GoosyCapSuggestion(const Ast &ast, string_view written) {
     size_t bestd = 3;
     for (auto c : ast.capdecls) {
         for (string_view cand : { c->name, c->qname }) {
+            if (cand == written) continue;
             auto d = GoosyEditDistance(written, cand);
             if (d < bestd) {
                 bestd = d;

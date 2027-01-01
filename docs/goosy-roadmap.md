@@ -268,7 +268,8 @@ Validation completed with the M5 fixtures and combination tests:
      unchanged, outer restored);
    - capability-bundle flattening/normalization and cycles;
    - refinement trust boundary for non-constant runtime returns.
-4. Library/tool realizations that do not need language features:
+4. Library/tool realizations that do not need language features (see
+   feature-set validation matrix in the capability specification):
    - `packages/capkit/` — ordinary Goose package for runtime capability trace,
      deterministic clock, and Fs/Env/Stdio mocks
      (`samples/47_goosy_capkit_trace.goose`,
@@ -280,7 +281,12 @@ Validation completed with the M5 fixtures and combination tests:
      normalization, generic forwarding and erasure-equivalence property
      checks;
    - capability alias forwarding pattern (`goosy_capability_alias.goose`) and
-     explicit build-variant bundles (`Test`/`Prod`) in sample 48.
+     explicit build-variant bundles (`Test`/`Prod`) in sample 48;
+   - cross-feature composition validation: coroutines, threads (`thread_spawn`
+     capability check fixed), linear handles, extern/FFI, defer, namespaces
+     (`app::Clock::now`) and package-declared capabilities
+     (`test/packages/pkg_capmod.goose`); `tools/cap_props.py` now has 10
+     passing property/composition checks.
 5. If further composition cases fail, fix only the minimal missing semantics
    demonstrated by the failing case; do not pre-emptively add a subsystem.
 

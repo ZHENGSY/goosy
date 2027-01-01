@@ -113,6 +113,10 @@ inline Val TypeCheck::CheckBuiltin(Call *c, const BuiltinDef &d, vector<Node *> 
             if (!wsf) Error(c, cat(d.name, "'s first argument names a thread_fn"));
             wid->fnref = wsf;
             wid->exprtype = fntype;
+            // Spawning a worker runs its body in a new thread; check the
+            // worker's capability requirements at the spawn site just as a
+            // direct call would.
+            GoosyCheckCallCaps(*this, c, wsf);
             auto spec = EnsureThreadSpec(wsf, c->line);
             if (args.size() != 1 + spec->argtypes.size())
                 Error(c, cat(d.name, "(", wsf->name, ", ...) takes ",

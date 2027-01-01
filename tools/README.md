@@ -39,8 +39,9 @@ external/library-level prototype, not a new `goosy` subcommand.
 
 Property/composition test runner using only the existing compiler and Goosy
 syntax: monotonicity/availability, lexical provision boundary, bundle
-normalization equivalence, generic forwarding (pure and effectful), and
-erasure equivalence. Run with:
+normalization equivalence, generic forwarding (pure and effectful),
+erasure equivalence, coroutine/thread capability checks, and namespaced
+capabilities. Run with:
 
 ```bash
 cd goosy

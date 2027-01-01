@@ -564,17 +564,34 @@ struct Parser {
             if (written) *written = string_view(start, (size_t)(leaf.data() + leaf.size() - start));
         };
         if (IsNext(T_COLONCOLON)) {
+            string full = "::";
             auto leaf = ExpectIdent(context);
+            full += leaf;
             spelled(leaf);
-            return ast.Intern(cat("::", leaf));
+            while (IsNext(T_COLONCOLON)) {
+                leaf = ExpectIdent(context);
+                full += "::";
+                full += leaf;
+                spelled(leaf);
+            }
+            return ast.Intern(full);
         }
         auto name = ExpectIdent(context);
         spelled(name);
         if (!IsNext(T_COLONCOLON)) return name;
         if (auto it = nsaliases.find(name); it != nsaliases.end()) name = it->second;
+        string full(name);
         auto leaf = ExpectIdent(context);
+        full += "::";
+        full += leaf;
         spelled(leaf);
-        return ast.Intern(cat(name, "::", leaf));
+        while (IsNext(T_COLONCOLON)) {
+            leaf = ExpectIdent(context);
+            full += "::";
+            full += leaf;
+            spelled(leaf);
+        }
+        return ast.Intern(full);
     }
 
     string_view ParseStorageName(const char *context) {
@@ -592,11 +609,16 @@ struct Parser {
             if (auto it = nsaliases.find(lex.attr); it != nsaliases.end())
                 Error(cat("a declaration names its namespace, not an alias: ", lex.attr,
                           " is an alias of ", it->second));
-        auto name = lex.tok == T_COLONCOLON ? string_view {} : ExpectIdent(context);
-        if (IsNext(T_COLONCOLON)) {
-            curns = name;
+        auto leading = lex.tok == T_COLONCOLON;
+        if (leading) lex.Next();
+        auto name = ExpectIdent(context);
+        string_view prefix;
+        while (IsNext(T_COLONCOLON)) {
+            prefix = prefix.empty() ? name : ast.Intern(cat(prefix, "::", name));
             name = ExpectIdent(context);
         }
+        if (!prefix.empty()) curns = prefix;
+        else if (leading) curns = {};
         return name;
     }
 

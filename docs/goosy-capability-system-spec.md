@@ -459,9 +459,31 @@ Test layers:
 
 - **Semantic fixtures**: accepted/rejected programs (existing
   `test/typing`, `test/errors`, `test/errors_tc`).
-- **Composition/property tests**: generated nesting/bundle/interface cases
-  and monotonicity checks when a concrete diagnostic/analysis need appears.
+- **Composition/property tests**: `tools/cap_props.py` covers monotonicity,
+  scope boundary, bundle normalization, generic forwarding, and erasure
+  equivalence.
 - **Erased-output tests**: sample outputs and claims text/JSON golden checks.
+
+### Cross-feature composition validation (new features × Goose features)
+
+| Combination | Checked behavior | Evidence |
+|---|---|---|
+| Capabilities × coroutines | `coro fn ... uses` and frame/resume check the capability at the enclosing caller; pure caller rejected | `goosy_coro_capability.goose`, `goosy_coro_capability_missing.goose`, `cap_props.py` |
+| Capabilities × threads | `thread_spawn(worker)` checks the worker's `uses` at the spawn site; pure spawn rejected (fixed gap) | `goosy_thread_capability.goose`, `goosy_thread_capability_missing.goose`, `cap_props.py` |
+| Capabilities × linear handles | linear parameter consumption and capability checks compose on the same path | `goosy_linear_capability.goose`, `goosy_linear_capability_missing.goose` |
+| Capabilities × extern/FFI | `extern fn ... uses` declares authority; callers are checked, missing capability rejected | `goosy_extern_capability_missing.goose` |
+| Capabilities × defer | capability calls in `defer` bodies follow the enclosing function's `uses` | `goosy_defer_capability.goose`, `goosy_defer_capability_missing.goose` |
+| Capabilities × namespaces | multi-segment qualified names (`app::Clock::now`) work for declarations, calls, `uses` and `provide` | `goosy_namespaced_capability.goose`, `cap_props.py` |
+| Capabilities × packages | a package can declare a capability/interface and implement qualified operations (`capmod::Clock::now`); imports preserve capability identity | `test/packages/pkg_capmod.goose` |
+| Capabilities × block function values | trailing-block callbacks participate in `uses { F }`, contextual bounds and local `provide` | `goosy_contextual_block_values.goose` |
+| Capabilities × generic forwarding | multi-layer generic forwarding preserves pure/effectful distinctions | `goosy_effect_polymorphism.goose`, `cap_props.py` |
+| Capabilities × refinement | interface contract refinement and lexical/runtime trust boundary | `goosy_cap_refined_contract.goose`, `goosy_refine_trust_boundary.goose` |
+
+This matrix is intentionally focused on the new capability/refinement
+features crossed with Goose's other mechanisms; it is not a claim that every
+future interaction with e.g. arbitrary C ABI packages or SIMD loop bodies is
+exhaustively covered. New gaps found this way are fixed minimally and pinned
+by fixtures.
 
 ## 6. Practical rules for users
 
