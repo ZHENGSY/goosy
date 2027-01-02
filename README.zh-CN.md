@@ -151,8 +151,12 @@ Goosy 刻意**没有**实现的部分：
 - `docs/goosy-design-boundaries.md` /
   `docs/goosy-design-boundaries-zh.md` — Goose/Goosy 不适合的应用类型与领域
   （设计目标边界），以及其背后的内存模型现实。
-- `docs/goosy-memory-bounds-assessment.md` — 可选择开启的内存上界报告、
-  运行时水位分析与有界模式的评估（Proposed，未承诺实现）。
+- `docs/goosy-memory-bounds-assessment.md` — 内存上界评估与已实现的可选
+  报告/水位/预算工作流（M-MEM-1/2 v1）；有界执行模式仍为 Proposed。
+- `docs/goosy-memory-report-schema.md` — 静态内存报告 schema v2、三态分类、
+  水位指标/JSON 与兼容策略。
+- `docs/memreport-tool.md` — `tools/memreport.py` 的 static/run/check 预算门禁
+  与 `budget-plan.json` v1 工作流。
 - `docs/goosy-feature-candidates.md` — 当前内存模型与语言克制下的待实现
   候选评估（库/工具优先，语言特性需过接纳门槛）。
 - `docs/goosy-m2-design.md` — M2 研究、可靠性边界、已交付的细化改进与推迟项。

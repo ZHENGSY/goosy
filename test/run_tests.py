@@ -2137,12 +2137,20 @@ def main():
                 rg = regions[st["index"]]
                 if rg.get("kind") != "indexed":
                     return False
+                if st.get("slotId") is not None and rg.get("slotId") != st["slotId"]:
+                    return False
                 if st.get("classification") == "bounded":
                     if rg.get("regionHighWatermarkBytes", 1 << 62) > st["boundBytes"]:
                         return False
             for e in prog.get("dedicatedEntries", []):
                 rg = regions[e["index"]]
                 if rg.get("kind") != "dedicated":
+                    return False
+                if e.get("slotId") is not None and rg.get("slotId") != e["slotId"]:
+                    return False
+                if e.get("kind") is not None and rg.get("regionKind") not in (None, e["kind"]):
+                    return False
+                if e.get("owner") and rg.get("owner") != e["owner"]:
                     return False
                 if e.get("classification") == "bounded":
                     if rg.get("regionHighWatermarkBytes", 1 << 62) > e["boundBytes"]:
@@ -2200,8 +2208,13 @@ def main():
             if any(not all(0 <= rg.get("currentBytes", -1) <= rg.get("regionHighWatermarkBytes", -2)
                            for rg in rec.get("regions", []))
                    or rec.get("version") != 1 or rec.get("recordType") != "exit"
+                   or rec.get("buildId") != rep.get("buildId")
                    for rec in recs):
                 r.fail(f"memory-xval-record {stem}", json.dumps(recs[:2]))
+                return
+            if not isinstance(rep.get("buildId"), str) or                     len(rep["buildId"]) != 16 or \
+                    any(ch not in "0123456789abcdef" for ch in rep["buildId"]):
+                r.fail(f"memory-xval-buildid {stem}", json.dumps(rep.get("buildId")))
                 return
             rec = next((x for x in recs if x.get("thread") == "main"), None)
             good = rec is not None and kind_and_bound_ok(main, rec["regions"]) if rec else False
@@ -2303,6 +2316,125 @@ def main():
             r.ok("memory report CLI contract")
         else:
             r.fail("memory report CLI contract", cli_detail)
+
+        # Region identity, contributor attribution, verbose report, buildId
+        # stability and the --mem-profile sugar / no-exit-report switches.
+        dg = HERE / "runtime" / "memory_dedicated_globals.goose"
+        wd = HERE / "runtime" / "memory_worker_dedicated.goose"
+        code, out, err = r.goose("check", "--memory-json", dg)
+        try:
+            dgj = json.loads(out) if code == 0 else None
+        except ValueError:
+            dgj = None
+        good = (dgj is not None and isinstance(dgj.get("buildId"), str)
+                and len(dgj["buildId"]) == 16 and not dgj.get("workers"))
+        if good:
+            ded = dgj["main"].get("dedicatedEntries", [])
+            good = ([e.get("kind") for e in ded] == ["global_dedicated", "global_dedicated",
+                                                       "pool_freelist"]
+                    and [e.get("owner") for e in ded] == ["grow", "pool", "pool"]
+                    and [e.get("slotId") for e in ded] == ["dedicated:0", "dedicated:1",
+                                                           "dedicated:2"]
+                    and all(e.get("contributors") and
+                            e["contributors"][0].get("function") == "global-initializers"
+                            for e in ded))
+            for st in dgj["main"].get("stacks", []):
+                if (st.get("slotId") != f"indexed:{st.get('index')}"
+                        or st.get("kind") != "indexed" or st.get("owner") != "main"
+                        or not st.get("contributors")
+                        or not isinstance(st["contributors"][0].get("function"), str)
+                        or not isinstance(st["contributors"][0].get("line"), int)):
+                    good = False
+                    break
+        if good:
+            r.ok("memory region identity / contributors")
+        else:
+            r.fail("memory region identity / contributors", out + err)
+
+        code, out, err = r.goose("check", "--memory-json", wd)
+        try:
+            wdj = json.loads(out) if code == 0 else None
+        except ValueError:
+            wdj = None
+        wok = wdj is not None and len(wdj.get("workers", [])) == 1
+        if wok:
+            w = wdj["workers"][0]
+            ents = w.get("dedicatedEntries", [])
+            wok = ([e.get("kind") for e in ents] == ["worker_arg", "worker_global_copy"]
+                   and [e.get("owner") for e in ents] == ["warg", "garr"]
+                   and all(e.get("contributors") for e in ents)
+                   and all(st.get("owner") == "warg" and st.get("contributors")
+                           for st in w.get("stacks", [])))
+        if wok:
+            r.ok("memory worker region identity")
+        else:
+            r.fail("memory worker region identity", out + err)
+
+        code, out, err = r.goose("check", "--memory-report=verbose", dg)
+        if (code == 0 and "regionKind global_dedicated, owner grow" in err
+                and "regionKind global_dedicated, owner pool" in err
+                and "regionKind pool_freelist, owner pool" in err
+                and "from global-initializers:4" in err
+                and "from main:" in err):
+            r.ok("memory-report verbose contributors")
+        else:
+            r.fail("memory-report verbose contributors", out + err)
+
+        # buildId is stable across observation-only switches, and changes when
+        # generated program code changes.
+        code, out, err = r.goose("check", "--memory-json", dg)
+        base_json = out
+        code2, out2, err2 = r.goose("check", "--memory-json", "--mem-profile=json", dg)
+        code3, out3, err3 = r.goose("check", "--memory-json", "-DGS_STACK_WATERMARK=1", dg)
+        if code == 0 and code2 == 0 and code3 == 0 and out == out2 == out3:
+            r.ok("buildId independent of observation switches")
+        else:
+            r.fail("buildId independent of observation switches", out2 + out3 + err + err2)
+        bid_a = gendir / "memory_bid_a.goose"
+        bid_b = gendir / "memory_bid_b.goose"
+        bid_a.write_text("fn main() { for i in 40 { let x: i64 = i as i64; } }\n")
+        bid_b.write_text("fn main() { for i in 41 { let x: i64 = i as i64; } }\n")
+        code_a, out_a, err_a = r.goose("check", "--memory-json", bid_a)
+        code_b, out_b, err_b = r.goose("check", "--memory-json", bid_b)
+        try:
+            ja = json.loads(out_a) if code_a == 0 else None
+            jb = json.loads(out_b) if code_b == 0 else None
+        except ValueError:
+            ja = jb = None
+        if ja and jb and ja.get("buildId") != jb.get("buildId"):
+            r.ok("buildId changes with generated code")
+        else:
+            r.fail("buildId changes with generated code", err_a + err_b + out_a + out_b)
+
+        # --mem-profile is sugar for the -D macros; invalid values are rejected.
+        sw = HERE / "runtime" / "stack_watermark.goose"
+        code, out, err = r.goose("run", "--mem-profile", sw)
+        code2, out2, err2 = r.goose("run", "-DGS_STACK_WATERMARK=1", sw)
+        if code == 0 and code2 == 0 and out == out2 and err == err2 and \
+                "goose stack watermark: main:" in err:
+            r.ok("mem-profile text equals -DGS_STACK_WATERMARK=1")
+        else:
+            r.fail("mem-profile text equals -DGS_STACK_WATERMARK=1", err + "\n---\n" + err2)
+        code, out, err = r.goose("run", "--mem-profile=json", sw)
+        code2, out2, err2 = r.goose("run", "-DGS_STACK_WATERMARK_JSON=1", sw)
+        if code == 0 and code2 == 0 and out == out2 and err == err2 and \
+                "goose stack watermark json: " in err:
+            r.ok("mem-profile json equals -DGS_STACK_WATERMARK_JSON=1")
+        else:
+            r.fail("mem-profile json equals -DGS_STACK_WATERMARK_JSON=1", err + "\n---\n" + err2)
+        code, out, err = r.goose("run", "-DGS_STACK_WATERMARK_JSON=1",
+                                 "-DGS_WM_NO_EXIT_REPORT=1", sw)
+        if code == 0 and out.strip() == "3" and "goose stack watermark" not in err:
+            r.ok("GS_WM_NO_EXIT_REPORT suppresses exit report")
+        else:
+            r.fail("GS_WM_NO_EXIT_REPORT suppresses exit report", out + err)
+        for badflag in ("--mem-profile=bogus", "--memory-report=full"):
+            code, out, err = r.goose("check", badflag, dg)
+            if code != 1 or "takes no value" not in err:
+                r.fail(f"invalid report/profile flag {badflag}", out + err)
+                break
+        else:
+            r.ok("report/profile flag validation")
     r.show_task(memory_report)
     # Keep the operands at or below the element limit. Only the packed
     # layout, including length headers, padding and tags, exceeds it (§10.4).

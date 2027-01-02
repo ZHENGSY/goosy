@@ -1,11 +1,14 @@
 # Goosy memory report and watermark schema
 
 This document defines the compile-time memory report (`--memory-report`,
-`--memory-json`, optional `--max-concurrent-workers=N`) and the opt-in runtime
-watermark observation (`-DGS_STACK_WATERMARK=1`,
-`-DGS_STACK_WATERMARK_JSON=1`) including its snapshot/reset APIs. The static
-analysis is a conservative proof report; the runtime watermark is a one-run
-observation and is never a worst-case proof.
+`--memory-report=verbose`, `--memory-json`, optional
+`--max-concurrent-workers=N`) and the opt-in runtime watermark observation
+(`-DGS_STACK_WATERMARK=1`, `-DGS_STACK_WATERMARK_JSON=1`, or the equivalent
+`--mem-profile[=text|json]` CLI sugar) including its snapshot/reset APIs and
+region identity metadata. The static analysis is a conservative proof report;
+the runtime watermark is a one-run observation and is never a worst-case
+proof. The budget-gate workflow built on top of both is documented in
+[memreport-tool.md](memreport-tool.md).
 
 ## 1. Classification values
 
@@ -106,6 +109,7 @@ Example (shape; values depend on the program and flags):
 ```json
 {
   "version": 2,
+  "buildId": "0123456789abcdef",
   "byteUnit": "bytes",
   "configuration": {
     "stackReserveBytes": 2147483648,
@@ -124,22 +128,64 @@ Example (shape; values depend on the program and flags):
     "dedicated": {"classification": "bounded", "boundBytes": 0, "reasons": []},
     "dedicatedEntries": [],
     "stacks": [
-      {"index": 0, "classification": "bounded", "boundBytes": 8192, "reason": null}
+      {
+        "index": 0,
+        "slotId": "indexed:0",
+        "kind": "indexed",
+        "owner": "main",
+        "classification": "bounded",
+        "boundBytes": 8192,
+        "reason": null,
+        "contributors": [
+          {"function": "main", "line": 7, "classification": "bounded",
+           "boundBytes": 8192, "reason": null}
+        ],
+        "contributorsTruncated": false
+      }
     ]
   },
   "workers": [
     {
       "name": "worker",
       "dataStacks": 1,
-      "dedicatedStacks": 0,
-      "regions": 1,
+      "dedicatedStacks": 1,
+      "regions": 2,
       "classification": "bounded",
-      "boundBytes": 16384,
+      "boundBytes": 20480,
       "reasons": [],
-      "dedicated": {"classification": "bounded", "boundBytes": 0, "reasons": []},
-      "dedicatedEntries": [],
+      "dedicated": {"classification": "bounded", "boundBytes": 4096, "reasons": []},
+      "dedicatedEntries": [
+        {
+          "index": 1,
+          "slot": 0,
+          "slotId": "dedicated:0",
+          "kind": "worker_global_copy",
+          "owner": "buffer",
+          "classification": "bounded",
+          "boundBytes": 4096,
+          "reason": null,
+          "contributors": [
+            {"function": "worker", "line": 3, "classification": "bounded",
+             "boundBytes": 4096, "reason": null}
+          ],
+          "contributorsTruncated": false
+        }
+      ],
       "stacks": [
-        {"index": 0, "classification": "bounded", "boundBytes": 16384, "reason": null}
+        {
+          "index": 0,
+          "slotId": "indexed:0",
+          "kind": "indexed",
+          "owner": "worker",
+          "classification": "bounded",
+          "boundBytes": 16384,
+          "reason": null,
+          "contributors": [
+            {"function": "worker", "line": 12, "classification": "bounded",
+             "boundBytes": 16384, "reason": null}
+          ],
+          "contributorsTruncated": false
+        }
       ]
     }
   ],
@@ -179,6 +225,15 @@ covered directly by `test/compiler_memreport.cpp`.
 All fields listed above are present in the current version 2 output:
 
 - `version`: integer schema version (`2`).
+- `buildId`: 16 lowercase hexadecimal characters, a stable FNV-1a fingerprint
+  of the generated program C (head + extern prototypes + prototypes + code),
+  excluding observation-only lines (lines mentioning `gs_wm_` or `GS_WM_`).
+  It is independent of `--mem-profile`,
+  `-DGS_STACK_WATERMARK*`, `--memory-report` and `--max-concurrent-workers`
+  (code layout is unchanged by observation switches), and changes whenever
+  the generated program C changes. Watermark builds embed the same value as
+  `GS_WM_BUILD_ID`, so static and runtime records can be matched and a stale
+  observation rejected. It is a correlation fingerprint, not a security hash.
 - `byteUnit`: `"bytes"`.
 - `configuration`: the assumed runtime configuration. `stackReserveBytes` is
   `GS_STACK_RESERVE`, `guardGapBytes` is `GS_STACK_GAP`, `budgetBytes` is
@@ -197,17 +252,34 @@ All fields listed above are present in the current version 2 output:
   reason. `dedicated` is the aggregate `{classification, boundBytes, reasons}`
   for the dedicated group (bounded `0`, `reasons: []` when there are none).
   `stacks` is ordered by slot index (`0 .. dataStacks-1`), each
-  `{index, classification, boundBytes, reason}` with `reason: null` when
-  bounded or empty.
+  `{index, slotId, kind, owner, classification, boundBytes, reason,
+  contributors, contributorsTruncated}` with `reason: null` when bounded or
+  empty. `slotId` is `"indexed:<index>"`; `kind` is `"indexed"`; `owner` is
+  the thread program owner (`"main"` or the worker entry name).
+- `contributors` (on both `stacks` entries and `dedicatedEntries`): array of
+  the recorded uses of that slot/program value, in first-seen order:
+  `{function, line, classification, boundBytes, reason}`. `function` is the
+  qualified function name (`pkg.fn`, or `"global-initializers"` for a
+  dedicated global stack), `line` is the source line (0 if unknown).
+  Identical `(function, line, classification, boundBytes, reason)` tuples are
+  deduplicated. At most 32 entries are listed; if further distinct uses were
+  dropped, `contributorsTruncated` is `true`.
 - `dedicatedEntries` (in both `main` and `workers[i]`): ordered list of
-  `{index, slot, classification, boundBytes, reason}` for dedicated stacks:
+  `{index, slot, slotId, kind, owner, classification, boundBytes, reason,
+  contributors, contributorsTruncated}` for dedicated stacks:
   - `slot` is the 0-based position within that thread program's dedicated
-    group (`0 .. dedicatedStacks-1`).
+    group (`0 .. dedicatedStacks-1`); `slotId` is `"dedicated:<slot>"`.
   - `index` is `dataStacks + slot`, which is **both** the runtime registry
     region index in that thread program's watermark `regions` array and the
-    position after the indexed slots. Matching regions have
+    position after the indexed slots. Matching runtime regions have
     `"kind": "dedicated"` (while `stacks[i].index` matches
     `"kind": "indexed"`).
+  - `kind` is the fine region kind shared with runtime watermark
+    `regionKind`: `"global_dedicated"` (global stack in the main program),
+    `"worker_arg"` (dedicated worker argument stack),
+    `"worker_global_copy"` (dedicated worker global-copy stack) or
+    `"pool_freelist"` (dedicated reusable-pool freelist stack). `owner` is the
+    global/pool variable name or the worker entry name.
   - `classification`, `boundBytes`, `reason` follow the same per-entry rules as
     `stacks` (`reason` non-null for non-bounded entries here).
 - `workers`: array in sorted entry-name order; may be empty.
@@ -247,7 +319,10 @@ Consumer rules:
 - The text report carries the same classifications and reasons (plus
   `dedicated slot` lines and a `Concurrency contract:` line), but its exact
   whitespace/formatting is not a machine interface; use `--memory-json` for
-  tooling.
+  tooling. `--memory-report=verbose` additionally prints per-slot contributor
+  lines (`from <function>[:<line>] ...`) and dedicated region identity
+  (`regionKind <kind>, owner <owner>`); plain `--memory-report` output is
+  unchanged.
 
 ### Compatibility policy
 
@@ -256,7 +331,8 @@ Consumer rules:
   documented to ignore unknown fields; removing/renaming a field or changing a
   classification value, null rule, unit, or field meaning increments `version`.
   (`dedicatedEntries`, `concurrency`, and `excludes` were added under this
-  additive rule.)
+  additive rule; `buildId`, `slotId`, `kind`, `owner`, `contributors` and
+  `contributorsTruncated` were later added the same way within version 2.)
 - Version 2 is intentionally a breaking bump from version 1: the old combined
   `"unknown"` classification is replaced by strict `unknown`/`unbounded`, the
   `dedicated` object and `byteUnit` are added, and the note text changed.
@@ -264,6 +340,15 @@ Consumer rules:
   follows the same additive rule (`recordType`, `kind`, `currentBytes` are
   additive fields; consumers must ignore unknown fields).
 - `--memory-report`/`--memory-json` do not change generated C or the ABI.
+- `--mem-profile` and `--mem-profile=json` are CLI sugar for
+  `-DGS_STACK_WATERMARK=1` and `-DGS_STACK_WATERMARK_JSON=1`; `=text` is the
+  same as no value. Other values are rejected with exit status `1`. The `-D`
+  macros remain the semantic entry point (`-DGS_WM_NO_EXIT_REPORT=1` is only
+  expressible via `-D`).
+- When watermark observation is off, generated C and headers are
+  byte-identical to builds before these features existed;
+  `test/expected/memory_baseline.json` records SHA-256 baselines for default C
+  and header output, checked by `tools/sync_check.py`.
 - `--max-concurrent-workers N` takes a positive decimal integer `>= 1` fitting
   in `int64_t`; missing, zero, negative, non-numeric, trailing-junk, or
   out-of-range values exit with status `1` and an error on stderr.
@@ -341,6 +426,17 @@ Concurrency and data-structure invariants:
   reaches its generated end report. The first `gs_wm_register` on the main
   thread resets global `M(t)` and `M_peak` to zero, giving a restarted main
   program instance fresh program-level counters.
+- Region identity: generated code registers indexed blocks with
+  `gs_wm_register_meta("indexed", <program owner>)` and dedicated stacks with
+  their fine kind and owner (`global_dedicated`/`pool_freelist` with the
+  variable name, `worker_arg`/`worker_global_copy` with worker/global name).
+  Legacy `gs_wm_register()` callers get coarse kinds (`indexed` before the
+  block boundary, `dedicated` after) and `owner: null`. The runtime stores
+  these per-region pointers in TLS arrays and reports `kind` (coarse
+  `indexed`/`dedicated`), `regionKind` (fine) and `owner`.
+- Totals `M(t)`/`M_peak` use saturating 64-bit arithmetic: an addition that
+  would overflow pins the total at `INT64_MAX`/`INT64_MIN` and sets the sticky
+  `overflowed` flag (emitted in JSON) instead of wrapping around.
 - Profiling and watermark observation never enforce a limit and never change
   failure behavior.
 
@@ -367,7 +463,7 @@ emitted in a **single `fprintf(stderr, ...)` call**, so concurrent worker lines
 cannot interleave at the application level:
 
 ```
-goose stack watermark json: {"version":1,"recordType":"exit","thread":"main","threadId":-1,"liveNowBytes":4,"programPeakLiveMemoryBytes":8196,"regions":[{"index":0,"kind":"indexed","currentBytes":0,"regionHighWatermarkBytes":8192},{"index":1,"kind":"dedicated","currentBytes":4,"regionHighWatermarkBytes":4}]}
+goose stack watermark json: {"version":1,"buildId":"0123456789abcdef","recordType":"exit","thread":"main","threadId":-1,"overflowed":false,"liveNowBytes":4,"programPeakLiveMemoryBytes":8196,"regions":[{"index":0,"slotId":"indexed:0","kind":"indexed","regionKind":"indexed","owner":"main","currentBytes":0,"regionHighWatermarkBytes":8192},{"index":1,"slotId":"dedicated:0","kind":"dedicated","regionKind":"global_dedicated","owner":"buf","currentBytes":4,"regionHighWatermarkBytes":4}]}
 ```
 
 (Compact single-line JSON with no spaces after colons; `regions` indices are
@@ -377,17 +473,31 @@ region `0` is `"indexed"` and region `1` is `"dedicated"`.)
 Fields (watermark JSON `"version": 1`):
 
 - `version`: `1`.
+- `buildId`: the compiled program's `buildId` (from `GS_WM_BUILD_ID`), matching
+  `--memory-json` for the same source/build; empty string if no build id was
+  supplied.
 - `recordType`: `"exit"` for end-of-thread-program reports, `"snapshot"` for
-  on-demand snapshots (`gs_wm_snapshot_json`, `gs_wm_snapshot_json_buf`).
+  on-demand snapshots (`gs_wm_snapshot_json`, `gs_wm_snapshot_json_buf`,
+  `gs_wm_snapshot_stream`).
 - `thread`: `"main"` or `"worker <id>"`; `threadId`: `-1` for main, otherwise
   the worker's numeric id (`0, 1, ...`).
+- `overflowed`: `true` when a saturating total addition hit 64-bit range; the
+  numeric totals are then pinned at `INT64_MAX`/`INT64_MIN` and must not be
+  treated as exact.
 - `liveNowBytes`: global `M(t)` snapshot in bytes (across all live thread
   programs at that instant, not just this thread's `regions` sum).
 - `programPeakLiveMemoryBytes`: global `M_peak` snapshot in bytes.
 - `regions`: array in this thread program's registry order (contiguous
-  `index` `0 .. n-1`) of `{index, kind, currentBytes, regionHighWatermarkBytes}`
-  where `kind` is `"indexed"` or `"dedicated"`, and `currentBytes` is `U_r(t)`
-  at the snapshot instant (`<= regionHighWatermarkBytes`).
+  `index` `0 .. n-1`) of `{index, slotId, kind, regionKind, owner,
+  currentBytes, regionHighWatermarkBytes}`:
+  - `slotId` is `"indexed:<index>"` for `kind == "indexed"` or
+    `"dedicated:<index - dataStacks>"` for `kind == "dedicated"`.
+  - `kind` is the coarse `"indexed"` / `"dedicated"`;
+    `regionKind` is the fine kind (`indexed`, `global_dedicated`,
+    `worker_arg`, `worker_global_copy`, `pool_freelist`, or legacy
+    `dedicated`); `owner` is the program/worker/global name or `null`.
+  - `currentBytes` is `U_r(t)` at the snapshot instant
+    (`<= regionHighWatermarkBytes`).
 
 The `"exit"` record is emitted at normal thread-program end (worker thunk
 end after the worker body returns, and main in generated `main` before
@@ -410,9 +520,16 @@ where `<stddef.h>` is included for `size_t`):
 | `void gs_wm_snapshot_json(void)` | Emits one complete stderr line `goose stack watermark json: {...}\n` with `"recordType":"snapshot"` in a single `fprintf`. Non-destructive: leaves registration, high-water marks, `M(t)` and `M_peak` unchanged. |
 | `void gs_wm_snapshot_report(void)` | Emits the human-readable text report on stderr without prefix changes (same lines as the end-of-program text report). Non-destructive. |
 | `void gs_wm_reset_peak(void)` | Lowers `M_peak` to the current `M(t)` using a CAS loop that only decreases `M_peak` when it is still higher than the sampled `M(t)` — never raising it and never overwriting a concurrent higher rise. Subsequent `M_peak` measures peaks after this point. |
+| `void gs_wm_snapshot_stream(gs_wm_emit_fn emit, void *ctx)` | Streams the same snapshot JSON object as `gs_wm_snapshot_json_buf` (no prefix, no NUL, `"recordType":"snapshot"`) through `emit(chunk, size, ctx)` in multiple chunks of at most 192 bytes from a fixed stack buffer — no allocation sized to the whole record, suitable for MCU/long-running hosts. Concatenating all chunks equals the buffer API output exactly. A `NULL` `emit` is a no-op. |
+| `void gs_wm_reset_high(void)` | Re-baselines every high-water mark of the calling thread's regions to their current usage and lowers `M_peak` to the current live total (same CAS-lowering rule as `gs_wm_reset_peak`); live `currentBytes` and `M(t)` are untouched. Useful after a warm-up phase so later growth is measured from the reset point. |
+| `void gs_wm_report_exit(int json, int suppress)` | Internal entry used by generated thread-program ends: emits the text/JSON exit record unless `suppress` is non-zero. The generated code passes `GS_WM_NO_EXIT_REPORT`, which a host can define to `1` with `-DGS_WM_NO_EXIT_REPORT=1` to suppress automatic exit reports while keeping `gs_wm_leave()` and host-driven snapshot APIs. |
 
-All four are safe to call on any thread for that thread's own watermark state
-and the shared atomics.
+All of these are safe to call on any thread for that thread's own watermark
+state and the shared atomics. `gs_wm_set_build_id(const char *id)` stores the
+build-id string used by subsequent JSON records (generated code calls it with
+`GS_WM_BUILD_ID`; `gs_wm_register_meta(kind, owner)` registers newly
+initialized regions with their fine kind/owner and is called by generated
+code).
 
 ### Lifecycle in `--header` library builds
 
@@ -427,7 +544,8 @@ and the shared atomics.
   APIs and `gs_wm_reset_peak()` freely (e.g. per-request or per-phase peak
   measurement).
 - `goose_exit()` emits the final main-thread watermark report (JSON when
-  `GS_STACK_WATERMARK_JSON=1`, text when `GS_STACK_WATERMARK=1` alone) and then
+  `GS_STACK_WATERMARK_JSON=1`, text when `GS_STACK_WATERMARK=1` alone) unless
+  the program was built with `-DGS_WM_NO_EXIT_REPORT=1`, and then
   calls `gs_wm_leave()` **before** `gs_rt_stop()` releases the data-stack
   regions. Both `goose_init` and `goose_exit` are guarded by
   `gs_program_initialized` (repeated calls in the same state are no-ops). A
@@ -465,3 +583,22 @@ capacity lengths, unexecuted loops), and an `unknown` or `unbounded` static
 entry with a small observed high-water in one run is **not** proved bounded.
 Neither static bounds nor watermarks cover native C stack, FFI heap, `gs_gl`
 copies or spawn packet heap buffers (see `excludes`).
+
+## 6. Regression guards and the budget tool
+
+- `test/expected/memory_baseline.json` records SHA-256 hashes of default
+  generated C (and the library header) for representative memory fixtures;
+  `tools/sync_check.py` regenerates and compares them, so a new opt-in flag
+  that changes default output fails the check.
+- `test/run_tests.py`'s `memory_report` task checks static/runtime cross
+  validation, `buildId` agreement (including stability across observation
+  switches and change under program edits), region identity/`contributors`,
+  verbose reporting, `--mem-profile` equivalence and
+  `GS_WM_NO_EXIT_REPORT`.
+- `test/runtime/runtime_memstats.c` and
+  `test/runtime/watermark_library_host.c` cover streaming, `reset_high`,
+  saturation/`overflowed`, metadata registration and library lifecycle.
+- `test/compiler_memreport.cpp` covers summary arithmetic and contributor
+  merge/truncation.
+- `test/test_memreport.py` (run by `tools/sync_check.py`) covers the
+  `tools/memreport.py` gate contracts; see [memreport-tool.md](memreport-tool.md).

@@ -216,7 +216,7 @@ their whitespace) and parses both (the same `Ast::Dump` and `DumpDocs`).
 | `-O0`, `-O1`, `-O2` (default) | inlining thresholds (§4); folding and propagation run at every level; base-case inlining, tail-recursion elimination and min/max regrouping need `-O1` or above |
 | `--specs` | print every live specialization's optimized body |
 | `--stacks` | print the data stack count of the main program and of each worker, the number of regions these add up to, the thread cap that determines `hardware_threads()`, and every function's share (`codegen_stacks.h`); with `--check` it runs the backend for the counts and writes nothing |
-| `--memory-report`, `--memory-json`, `--max-concurrent-workers N` | print the opt-in compile-time memory report (text on stderr for `--memory-report`, pure JSON version 2 on stdout for `--memory-json`): data-stack counts, dedicated global/worker stacks (`dedicatedEntries` carry `slot` and runtime region `index = dataStacks + slot`), `GS_STACK_RESERVE`/`GS_STACK_GAP`/`GS_STACK_BUDGET`/`GS_MAX_STACKS`, `threadCap` (reservation-budget cap on `hardware_threads()` only, never on `thread_spawn`), explicit `concurrency` contract, strict `bounded`/`unknown`/`unbounded` classification with reasons, `excludes` scope list, and `total` (bounded over workers only with `--max-concurrent-workers=N` or when no worker holds a region). Reuses stack assignment and codegen's slot types: fixed and statically capacity-limited `T[..k]` values are `bounded`; variable-length (`T[]`), runtime-capacity (`T[..]`) and bytes temporaries (including `thread_spawn` packets) are `unknown`; growable/resizable values and reusable-pool freelists are `unbounded`. Sequential reuse takes the maximum, simultaneous call-offset slots sum, sums are overflow-checked into `unknown`, and `workers[i].boundBytes` is per single worker instance. Neither flag changes generated C or the ABI. See [goosy-memory-report-schema.md](goosy-memory-report-schema.md) |
+| `--memory-report`, `--memory-report=verbose`, `--memory-json`, `--max-concurrent-workers N`, `--mem-profile[=text\|json]` | print the opt-in compile-time memory report (text on stderr for `--memory-report`, pure JSON version 2 on stdout for `--memory-json`): data-stack counts, dedicated global/worker stacks (`dedicatedEntries` carry `slot`, `slotId`, runtime region `index = dataStacks + slot`, fine `kind` (`global_dedicated`/`worker_arg`/`worker_global_copy`/`pool_freelist`) and `owner`), `buildId` (16-hex FNV-1a fingerprint of the generated program C excluding observation-only lines; stable across `--mem-profile`/`-DGS_STACK_WATERMARK*`), per-slot `contributors` (`{function, line, classification, boundBytes, reason}`, deduplicated, capped at 32 with `contributorsTruncated`), `GS_STACK_RESERVE`/`GS_STACK_GAP`/`GS_STACK_BUDGET`/`GS_MAX_STACKS`, `threadCap` (reservation-budget cap on `hardware_threads()` only, never on `thread_spawn`), explicit `concurrency` contract, strict `bounded`/`unknown`/`unbounded` classification with reasons, `excludes` scope list, and `total` (bounded over workers only with `--max-concurrent-workers=N` or when no worker holds a region). `--memory-report=verbose` prints per-slot contributors and dedicated `regionKind`/`owner` on stderr. Reuses stack assignment and codegen's slot types: fixed and statically capacity-limited `T[..k]` values are `bounded`; variable-length (`T[]`), runtime-capacity (`T[..]`) and bytes temporaries (including `thread_spawn` packets) are `unknown`; growable/resizable values and reusable-pool freelists are `unbounded`. Sequential reuse takes the maximum, simultaneous call-offset slots sum, sums are overflow-checked into `unknown`, and `workers[i].boundBytes` is per single worker instance. `--mem-profile[=json]` is sugar for the runtime watermark macros. Nothing here changes generated C or the ABI when watermark is off. See [goosy-memory-report-schema.md](goosy-memory-report-schema.md) and [memreport-tool.md](memreport-tool.md) |
 | `--stack-reserve size` | the address space reserved per data stack, written as `-DGS_STACK_RESERVE` (K/M/G/T suffixes; at least 64 KB, at most 2^48) |
 | `--no-bce` | skip bounds-check elimination (this also loses the loop-view hoist, §6.10, and the restated array loops that need BCE's facts, §6.12) |
 | `--bce-test` | verify `// bce:elide` / `// bce:keep` annotations in the sources |
@@ -8098,8 +8098,11 @@ The opt-in observer in `runtime_memstats.h` separates two metrics:
   (`gs_wm_leave()` is idempotent and hooked through `gs_release_regions` in
   `runtime_memstats.h` without altering default runtime text).
 
-Per-thread `base`/`high`/`cur` arrays, region count, block stack count
-(`gs_wm_blockn`, which labels watermark JSON `kind` as `indexed` vs
+Per-thread `base`/`high`/`cur` arrays, per-region `regionKind`/`owner`
+pointers (`gs_wm_register_meta`, emitted by codegen with fine kinds and
+variable/worker owners; legacy `gs_wm_register` records coarse
+`indexed`/`dedicated` with `owner: null`), region count, block stack count
+(`gs_wm_blockn`, which labels watermark JSON coarse `kind` as `indexed` vs
 `dedicated`) and live subtotal are TLS; region lookup on the touch hot path is
 an O(1) expected-time open-addressing hash table rebuilt only on
 `gs_wm_register` (load factor `<= 1/2`, linear fallback for unregistered
@@ -8107,16 +8110,26 @@ stacks). Global `M(t)` and `M_peak` are updated **lock-free** with
 `__atomic_*` (`__ATOMIC_SEQ_CST`) or MSVC `Interlocked*` atomics — no mutex:
 fetch-add defines a total order of `M(t)` values and every positive-delta
 producer atomic-maxes its observed post-add total into `M_peak`, so
-`M_peak == max_t M(t)` exactly.
+`M_peak == max_t M(t)` exactly. Total updates use saturating 64-bit arithmetic
+(`gs_wm_atomic_add_sat`): overflow pins the total and sets the sticky
+`overflowed` flag instead of wrapping.
 
 Each JSON record (and the single-line `fprintf` that emits it, preventing
-concurrent line interleaving) carries `"version":1`, `"recordType":"exit"`,
-`thread`/`threadId`, `liveNowBytes`, `programPeakLiveMemoryBytes` and `regions`
-of `{index, kind, currentBytes, regionHighWatermarkBytes}`. Watermark builds
+concurrent line interleaving) carries `"version":1`, `"buildId"` (from
+`GS_WM_BUILD_ID`/`gs_wm_set_build_id`, matching `--memory-json`), `"recordType":"exit"`,
+`thread`/`threadId`, `"overflowed"`, `liveNowBytes`,
+`programPeakLiveMemoryBytes` and `regions` of `{index, slotId, kind,
+regionKind, owner, currentBytes, regionHighWatermarkBytes}`. Watermark builds
 also export non-destructive snapshot functions (`gs_wm_snapshot_json_buf`
 returning full length and always NUL-terminating within `cap`,
-`gs_wm_snapshot_json`, `gs_wm_snapshot_report`) and `gs_wm_reset_peak()`
-(CAS-lowering `M_peak` to current `M(t)` without raising it).
+`gs_wm_snapshot_stream` emitting the same JSON through a caller callback in
+fixed <=192-byte chunks with no record-sized allocation, `gs_wm_snapshot_json`,
+`gs_wm_snapshot_report`), `gs_wm_reset_peak()` (CAS-lowering `M_peak` to
+current `M(t)` without raising it) and `gs_wm_reset_high()` (re-baseline the
+calling thread's high-water marks to current usage and lower `M_peak`).
+`GS_WM_NO_EXIT_REPORT=1` makes generated code pass `suppress` to
+`gs_wm_report_exit`, keeping `gs_wm_leave()` and host-driven snapshots while
+omitting the automatic exit line.
 
 In `--header` library builds (`goose_init`/`goose_exit`), watermark observation
 stays open after `goose_init` returns so `export fn` calls are still observed;
@@ -8136,7 +8149,9 @@ a runtime observation of the executed path, never a worst-case bound or an
 enforced limit; tests cross-validate it against statically bounded fixtures
 (`memory_*` and `stack_watermark*` under `test/runtime`,
 `watermark_library_host`, `runtime_memstats`, `compiler_memreport`,
-`test/run_tests.py`, `tools/sync_check.py`).
+`test/run_tests.py`, `tools/sync_check.py`). Default generated C/header
+byte-identity is pinned in `test/expected/memory_baseline.json`, and
+`test/test_memreport.py` covers the `tools/memreport.py` budget gate.
 
 **Ending a program.** A library build (`--header`) ends with `goose_exit`,
 which gives back what `goose_init` took, so that a host can start a program

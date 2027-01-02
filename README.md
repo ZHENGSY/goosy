@@ -288,8 +288,13 @@ than a runtime-handler equivalence.
 - `docs/goosy-design-boundaries.md` /
   `docs/goosy-design-boundaries-zh.md` — what applications and domains are not
   design targets of Goose/Goosy, with the memory-model reality behind them.
-- `docs/goosy-memory-bounds-assessment.md` — assessment of opt-in memory bound
-  reporting, runtime watermarks, and bounded mode (Proposed, not committed).
+- `docs/goosy-memory-bounds-assessment.md` — memory-bound assessment and
+  implemented opt-in report/watermark/budget-workflow tracks (M-MEM-1/2 v1);
+  bounded execution mode remains Proposed.
+- `docs/goosy-memory-report-schema.md` — static memory report schema v2,
+  three-state classification, watermark metrics/JSON, and compatibility policy.
+- `docs/memreport-tool.md` — `tools/memreport.py` static/run/check budget gate
+  and `budget-plan.json` v1 workflow.
 - `docs/goosy-feature-candidates.md` — what is worth adding next under the
   current memory model and feature-restraint rules (library/tooling first,
   admission-gated language candidates).

@@ -45,6 +45,11 @@
 
 #include <stdarg.h>
 
+#ifndef GS_WM_EMIT_FN_TYPEDEF
+#define GS_WM_EMIT_FN_TYPEDEF
+typedef void (*gs_wm_emit_fn)(const char *chunk, size_t size, void *ctx);
+#endif
+
 static GS_TLS uint8_t **gs_wm_base;
 static GS_TLS int64_t *gs_wm_high, *gs_wm_cur;
 static GS_TLS long gs_wm_cap, gs_wm_n, gs_wm_blockn;
@@ -57,6 +62,15 @@ static GS_TLS uintptr_t *gs_wm_hkey;
 static GS_TLS long *gs_wm_hval;
 static GS_TLS long gs_wm_hcap;
 
+/* Per-region identity recorded at registration: fine-grained regionKind
+   (indexed / global_dedicated / worker_arg / worker_global_copy /
+   pool_freelist) and owner (program/worker/global name). Strings are static
+   literals emitted by the compiler (or NULL for legacy callers). */
+static GS_TLS const char **gs_wm_rkind, **gs_wm_owner;
+
+static const char *gs_wm_build_id_str = "";
+static volatile int gs_wm_overflowed;
+
 static volatile int64_t gs_wm_total, gs_wm_peak;
 
 #ifdef _MSC_VER
@@ -64,8 +78,12 @@ static volatile int64_t gs_wm_total, gs_wm_peak;
 static int64_t gs_wm_atomic_load(volatile int64_t *p) {
     return (int64_t)InterlockedOr64((volatile LONGLONG *)p, 0);
 }
-static int64_t gs_wm_atomic_add(volatile int64_t *p, int64_t d) {
-    return (int64_t)_InterlockedExchangeAdd64((volatile LONGLONG *)p, (LONGLONG)d) + d;
+static int gs_wm_atomic_cas(volatile int64_t *p, int64_t *expect, int64_t desired) {
+    LONGLONG prev = _InterlockedCompareExchange64((volatile LONGLONG *)p, (LONGLONG)desired,
+                                                  (LONGLONG)*expect);
+    if (prev == (LONGLONG)*expect) return 1;
+    *expect = (int64_t)prev;
+    return 0;
 }
 static void gs_wm_atomic_max(volatile int64_t *p, int64_t v) {
     LONGLONG cur = InterlockedOr64((volatile LONGLONG *)p, 0);
@@ -87,8 +105,8 @@ static void gs_wm_atomic_peak_to(volatile int64_t *p, int64_t v) {
 static int64_t gs_wm_atomic_load(volatile int64_t *p) {
     return __atomic_load_n(p, __ATOMIC_SEQ_CST);
 }
-static int64_t gs_wm_atomic_add(volatile int64_t *p, int64_t d) {
-    return __atomic_add_fetch(p, d, __ATOMIC_SEQ_CST);
+static int gs_wm_atomic_cas(volatile int64_t *p, int64_t *expect, int64_t desired) {
+    return __atomic_compare_exchange_n(p, expect, desired, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
 }
 static void gs_wm_atomic_max(volatile int64_t *p, int64_t v) {
     int64_t cur = __atomic_load_n(p, __ATOMIC_SEQ_CST);
@@ -99,6 +117,29 @@ static void gs_wm_atomic_peak_to(volatile int64_t *p, int64_t v) {
     while (v < cur && !__atomic_compare_exchange_n(p, &cur, v, 1, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) {}
 }
 #endif
+
+/* Adds d to *p without wrapping: on 64-bit overflow the total saturates to
+   INT64_MAX/INT64_MIN and the sticky overflowed flag is set, so reports can
+   say the observed totals are not exact instead of showing a small wrapped
+   number. */
+static int64_t gs_wm_atomic_add_sat(volatile int64_t *p, int64_t d) {
+    int64_t cur = gs_wm_atomic_load(p);
+    for (;;) {
+        int64_t next;
+        if (d > 0 && cur > INT64_MAX - d) {
+            next = INT64_MAX;
+            gs_wm_overflowed = 1;
+        } else if (d < 0 && cur < INT64_MIN - d) {
+            next = INT64_MIN;
+            gs_wm_overflowed = 1;
+        } else {
+            next = cur + d;
+        }
+        int64_t expect = cur;
+        if (gs_wm_atomic_cas(p, &expect, next)) return next;
+        cur = expect;
+    }
+}
 
 static size_t gs_wm_hash_ptr(uintptr_t p) {
     p ^= p >> 33;
@@ -159,12 +200,12 @@ static long gs_wm_index_of(gs_stack *stack) {
    own TLS arrays afresh. Regions are reserved in gs_stack_block and by each
    dedicated stack init; generated code calls this after each such init,
    before the stack can grow. */
-GS_API void gs_wm_register(void) {
+static void gs_wm_register_impl(const char *rkind, const char *owner) {
     if (!gs_wm_started) {
         gs_wm_started = 1;
-        /* Generated code first calls gs_wm_register right after the thread
-           program's gs_stack_block: regions registered so far are the block's
-           indexed stacks, before any dedicated stack is initialized. */
+        /* Generated code first calls gs_wm_register_meta right after the
+           thread program's gs_stack_block: regions registered so far are the
+           block's indexed stacks, before any dedicated stack is initialized. */
         gs_wm_blockn = (long)gs_nregions;
         gs_wm_thread_total = 0;
         if (gs_current_thread_id < 0) {
@@ -175,6 +216,7 @@ GS_API void gs_wm_register(void) {
             __atomic_store_n(&gs_wm_total, 0, __ATOMIC_SEQ_CST);
             __atomic_store_n(&gs_wm_peak, 0, __ATOMIC_SEQ_CST);
 #endif
+            gs_wm_overflowed = 0;
         }
     }
     if (gs_regions_cap > gs_wm_cap) {
@@ -182,20 +224,28 @@ GS_API void gs_wm_register(void) {
         uint8_t **nb = (uint8_t **)realloc(gs_wm_base, (size_t)cap * sizeof(gs_wm_base[0]));
         int64_t *nh = (int64_t *)realloc(gs_wm_high, (size_t)cap * sizeof(gs_wm_high[0]));
         int64_t *nc = (int64_t *)realloc(gs_wm_cur, (size_t)cap * sizeof(gs_wm_cur[0]));
-        if (!nb || !nh || !nc) {
+        const char **nk = (const char **)realloc(gs_wm_rkind, (size_t)cap * sizeof(gs_wm_rkind[0]));
+        const char **no = (const char **)realloc(gs_wm_owner, (size_t)cap * sizeof(gs_wm_owner[0]));
+        if (!nb || !nh || !nc || !nk || !no) {
             /* Keep whichever succeeded assigned so leave can free them. */
             if (nb) gs_wm_base = nb;
             if (nh) gs_wm_high = nh;
             if (nc) gs_wm_cur = nc;
+            if (nk) gs_wm_rkind = nk;
+            if (no) gs_wm_owner = no;
             gs_panic("out of memory allocating stack watermark state");
         }
         gs_wm_base = nb;
         gs_wm_high = nh;
         gs_wm_cur = nc;
+        gs_wm_rkind = nk;
+        gs_wm_owner = no;
         for (long i = gs_wm_cap; i < cap; i++) {
             gs_wm_base[i] = NULL;
             gs_wm_high[i] = 0;
             gs_wm_cur[i] = 0;
+            gs_wm_rkind[i] = NULL;
+            gs_wm_owner[i] = NULL;
         }
         gs_wm_cap = cap;
     }
@@ -205,9 +255,26 @@ GS_API void gs_wm_register(void) {
         gs_wm_base[i] = gs_regions[i].stack ? gs_regions[i].stack->top : gs_regions[i].base;
         gs_wm_high[i] = 0;
         gs_wm_cur[i] = 0;
+        gs_wm_rkind[i] = rkind ? rkind : (i < gs_wm_blockn ? "indexed" : "dedicated");
+        gs_wm_owner[i] = owner;
         changed = 1;
     }
     if (changed || gs_wm_hcap == 0) gs_wm_rehash();
+}
+
+GS_API void gs_wm_register(void) {
+    gs_wm_register_impl(NULL, NULL);
+}
+
+/* Registers any newly initialized regions (gs_stack_block / gs_stack_init)
+   with their fine kind and owner. Called by generated code when watermark
+   observation is enabled. */
+GS_API void gs_wm_register_meta(const char *region_kind, const char *owner) {
+    gs_wm_register_impl(region_kind, owner);
+}
+
+GS_API void gs_wm_set_build_id(const char *id) {
+    gs_wm_build_id_str = id ? id : "";
 }
 
 /* One top update on a region's descriptor, after a bump or a watermark
@@ -228,7 +295,7 @@ GS_API void gs_wm_touch(gs_stack *stack, uint8_t *top) {
     if (!delta) return;
     gs_wm_cur[i] = used;
     gs_wm_thread_total += delta;
-    int64_t total = gs_wm_atomic_add(&gs_wm_total, delta);
+    int64_t total = gs_wm_atomic_add_sat(&gs_wm_total, delta);
     if (delta > 0) gs_wm_atomic_max(&gs_wm_peak, total);
 }
 
@@ -282,24 +349,106 @@ static void gs_wm_sb_fmt(gs_wm_sbuf *b, const char *fmt, ...) {
     b->n += (size_t)k;
 }
 
-/* Builds one single-line JSON object (no trailing newline). Caller frees. */
-static char *gs_wm_make_json(const char *rectype, size_t *outlen) {
+/* Streaming JSON writer: builds records into a small fixed buffer and hands
+   fixed-size chunks to the caller, so snapshot_stream needs no heap buffer
+   sized to the whole record. */
+typedef struct gs_wm_writer {
+    gs_wm_emit_fn emit;
+    void *ctx;
+    char buf[192];
+    size_t n;
+} gs_wm_writer;
+
+static void gs_wm_w_flush(gs_wm_writer *w) {
+    if (w->n && w->emit) w->emit(w->buf, w->n, w->ctx);
+    w->n = 0;
+}
+
+static void gs_wm_w_addn(gs_wm_writer *w, const char *s, size_t n) {
+    while (n) {
+        size_t room = sizeof(w->buf) - w->n;
+        size_t k = n < room ? n : room;
+        memcpy(w->buf + w->n, s, k);
+        w->n += k;
+        s += k;
+        n -= k;
+        if (w->n == sizeof(w->buf)) gs_wm_w_flush(w);
+    }
+}
+
+static void gs_wm_w_str(gs_wm_writer *w, const char *s) {
+    gs_wm_w_addn(w, s, strlen(s));
+}
+
+static void gs_wm_w_fmt(gs_wm_writer *w, const char *fmt, ...) {
+    char tmp[256];
+    va_list ap;
+    va_start(ap, fmt);
+    int k = vsnprintf(tmp, sizeof tmp, fmt, ap);
+    va_end(ap);
+    if (k < 0) return;
+    if ((size_t)k < sizeof tmp) {
+        gs_wm_w_addn(w, tmp, (size_t)k);
+        return;
+    }
+    char *big = (char *)malloc((size_t)k + 1);
+    if (!big) return;
+    va_start(ap, fmt);
+    vsnprintf(big, (size_t)k + 1, fmt, ap);
+    va_end(ap);
+    gs_wm_w_addn(w, big, (size_t)k);
+    free(big);
+}
+
+/* Emits one single-line JSON object (no trailing newline) through emit. */
+static void gs_wm_json_emit(const char *rectype, gs_wm_emit_fn emit, void *ctx) {
     char who[40];
     gs_wm_name(who, sizeof who);
     int64_t now = gs_wm_atomic_load(&gs_wm_total);
     int64_t peak = gs_wm_atomic_load(&gs_wm_peak);
+    gs_wm_writer w;
+    w.emit = emit;
+    w.ctx = ctx;
+    w.n = 0;
+    gs_wm_w_str(&w, "{\"version\":1,\"buildId\":\"");
+    gs_wm_w_str(&w, gs_wm_build_id_str ? gs_wm_build_id_str : "");
+    gs_wm_w_str(&w, "\",\"recordType\":\"");
+    gs_wm_w_str(&w, rectype);
+    gs_wm_w_str(&w, "\",\"thread\":\"");
+    gs_wm_w_str(&w, who);
+    gs_wm_w_fmt(&w, "\",\"threadId\":%lld,\"overflowed\":%s,\"liveNowBytes\":%lld,\"programPeakLiveMemoryBytes\":%lld,\"regions\":[",
+                (long long)gs_current_thread_id, gs_wm_overflowed ? "true" : "false",
+                (long long)now, (long long)peak);
+    for (long i = 0; i < gs_wm_n; i++) {
+        const char *coarse = i < gs_wm_blockn ? "indexed" : "dedicated";
+        const char *rk = (gs_wm_rkind && gs_wm_rkind[i]) ? gs_wm_rkind[i] : coarse;
+        const char *own = gs_wm_owner ? gs_wm_owner[i] : NULL;
+        long slot = i < gs_wm_blockn ? i : i - gs_wm_blockn;
+        gs_wm_w_fmt(&w, "%s{\"index\":%ld,\"slotId\":\"%s:%ld\",\"kind\":\"%s\",\"regionKind\":\"%s\",\"owner\":",
+                    i ? "," : "", i, coarse, slot, coarse, rk);
+        if (own) {
+            gs_wm_w_str(&w, "\"");
+            gs_wm_w_str(&w, own);
+            gs_wm_w_str(&w, "\"");
+        } else {
+            gs_wm_w_str(&w, "null");
+        }
+        gs_wm_w_fmt(&w, ",\"currentBytes\":%lld,\"regionHighWatermarkBytes\":%lld}",
+                    (long long)gs_wm_cur[i], (long long)gs_wm_high[i]);
+    }
+    gs_wm_w_str(&w, "]}");
+    gs_wm_w_flush(&w);
+}
+
+static void gs_wm_emit_sb(const char *chunk, size_t n, void *ctx) {
+    gs_wm_sb_addn((gs_wm_sbuf *)ctx, chunk, n);
+}
+
+/* Builds one single-line JSON object into a heap string (NUL-terminated).
+   Caller frees. */
+static char *gs_wm_make_json(const char *rectype, size_t *outlen) {
     gs_wm_sbuf b = { NULL, 0, 0, 0 };
-    gs_wm_sb_str(&b, "{\"version\":1,\"recordType\":\"");
-    gs_wm_sb_str(&b, rectype);
-    gs_wm_sb_str(&b, "\",\"thread\":\"");
-    gs_wm_sb_str(&b, who);
-    gs_wm_sb_fmt(&b, "\",\"threadId\":%lld,\"liveNowBytes\":%lld,\"programPeakLiveMemoryBytes\":%lld,\"regions\":[",
-                 (long long)gs_current_thread_id, (long long)now, (long long)peak);
-    for (long i = 0; i < gs_wm_n; i++)
-        gs_wm_sb_fmt(&b, "%s{\"index\":%ld,\"kind\":\"%s\",\"currentBytes\":%lld,\"regionHighWatermarkBytes\":%lld}",
-                     i ? "," : "", i, i < gs_wm_blockn ? "indexed" : "dedicated",
-                     (long long)gs_wm_cur[i], (long long)gs_wm_high[i]);
-    gs_wm_sb_str(&b, "]}");
+    gs_wm_json_emit(rectype, gs_wm_emit_sb, &b);
     if (b.bad || !b.p) {
         free(b.p);
         const char *fallback = "{\"version\":1,\"oom\":true}";
@@ -374,9 +523,34 @@ GS_API size_t gs_wm_snapshot_json_buf(char *buf, size_t cap) {
     return len;
 }
 
+/* End-of-thread-program report entry used by generated code: json selects
+   the compact JSON line instead of text, suppress (GS_WM_NO_EXIT_REPORT)
+   leaves output to the host while gs_wm_leave still runs. */
+GS_API void gs_wm_report_exit(int json, int suppress) {
+    if (suppress) return;
+    if (json) gs_wm_report_json();
+    else gs_wm_report();
+}
+
+/* Streams the snapshot JSON object in fixes-size chunks (no allocation sized
+   to the record); concatenating all chunks equals gs_wm_snapshot_json_buf. */
+GS_API void gs_wm_snapshot_stream(gs_wm_emit_fn emit, void *ctx) {
+    if (!emit) return;
+    gs_wm_json_emit("snapshot", emit, ctx);
+}
+
 /* Resets M_peak to the current live total M(t) (never above concurrent rises),
    so callers can measure peak memory of a later phase independently. */
 GS_API void gs_wm_reset_peak(void) {
+    int64_t now = gs_wm_atomic_load(&gs_wm_total);
+    gs_wm_atomic_peak_to(&gs_wm_peak, now);
+}
+
+/* Re-baselines the calling thread's high-water marks to its current usage and
+   lowers M_peak to the current live total; live currentBytes are untouched.
+   After a warm-up phase, later growth is measured from the reset point. */
+GS_API void gs_wm_reset_high(void) {
+    for (long i = 0; i < gs_wm_n; i++) gs_wm_high[i] = gs_wm_cur[i];
     int64_t now = gs_wm_atomic_load(&gs_wm_total);
     gs_wm_atomic_peak_to(&gs_wm_peak, now);
 }
@@ -386,16 +560,20 @@ GS_API void gs_wm_reset_peak(void) {
    release hook below all call it without double-subtracting. */
 GS_API void gs_wm_leave(void) {
     if (!gs_wm_started && gs_wm_n == 0 && !gs_wm_base && !gs_wm_hcap) return;
-    if (gs_wm_thread_total) gs_wm_atomic_add(&gs_wm_total, -gs_wm_thread_total);
+    if (gs_wm_thread_total) gs_wm_atomic_add_sat(&gs_wm_total, -gs_wm_thread_total);
     gs_wm_thread_total = 0;
     free(gs_wm_base);
     free(gs_wm_high);
     free(gs_wm_cur);
+    free(gs_wm_rkind);
+    free(gs_wm_owner);
     free(gs_wm_hkey);
     free(gs_wm_hval);
     gs_wm_base = NULL;
     gs_wm_high = NULL;
     gs_wm_cur = NULL;
+    gs_wm_rkind = NULL;
+    gs_wm_owner = NULL;
     gs_wm_hkey = NULL;
     gs_wm_hval = NULL;
     gs_wm_cap = gs_wm_n = gs_wm_hcap = gs_wm_blockn = 0;

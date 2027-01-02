@@ -692,10 +692,26 @@ struct CodeGen {
     // of a slot are merged: bounded only when every use is bounded (the maximum
     // bound), otherwise unbounded if any use is explicitly growable/resizable,
     // else unknown.
+    struct SlotContributor {
+        string fn;
+        int line = 0;
+        MemClass cls = MemClass::Unknown;
+        int64_t bound = 0;
+        string reason;
+    };
     struct StackSlotInfo {
         MemClass cls = MemClass::Unknown;
         int64_t bound = 0;
         string reason;
+        // Fine-grained region identity shared with runtime watermark records
+        // (goosy-memory-report-schema.md): indexed / global_dedicated /
+        // worker_arg / worker_global_copy / pool_freelist, and its owner
+        // (main or worker entry, global/pool variable name).
+        string kind;
+        string owner;
+        // Where this slot's uses come from (deduplicated, capped at 32).
+        vector<SlotContributor> contributors;
+        bool contributorsTruncated = false;
     };
     unordered_map<FnSpec *, map<int, StackSlotInfo>> stackslots;
     // Dedicated global/worker stacks outside the indexed block, recorded in
@@ -725,8 +741,13 @@ struct CodeGen {
     // (--max-concurrent-workers=N); without one, total is unknown whenever
     // any worker holds regions because GS_STACK_BUDGET caps only
     // hardware_threads(), not thread_spawn.
-    void MemoryReport(FILE *out, const StackConfig &cfg, int64_t maxconworkers = -1);
+    void MemoryReport(FILE *out, const StackConfig &cfg, int64_t maxconworkers = -1,
+                      bool verbose = false);
     void MemoryJson(string &out, const StackConfig &cfg, int64_t maxconworkers = -1);
+    // Stable compile fingerprint of generated program C (independent of
+    // observation-only flags; docs/goosy-memory-report-schema.md).
+    string buildid;
+    void ComputeBuildId();
 
     // Long-distance return targets (§7.9): id, per-ret TLS channels. The C
     // spells an id only as what gs_rf is compared with or set to and in its
@@ -2215,6 +2236,7 @@ struct CodeGen {
                "#pragma pack(pop)\n\n/* ---- data ---- */\n", data);
         Append(result, "\n/* ---- extern prototypes ---- */\n", externs,
                "\n/* ---- prototypes ---- */\n", protos, "\n/* ---- code ---- */\n", code);
+        ComputeBuildId();
     }
 };
 

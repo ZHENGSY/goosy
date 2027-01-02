@@ -36,6 +36,23 @@ static gs_cond test_cond = GS_COND_INIT;
 static int worker_touched, gate_open;
 
 
+typedef struct stream_acc {
+    char data[16384];
+    size_t n;
+    int chunks;
+    size_t maxchunk;
+} stream_acc;
+
+static void stream_emit(const char *chunk, size_t size, void *ctx) {
+    stream_acc *a = (stream_acc *)ctx;
+    if (a->n + size <= sizeof a->data) {
+        memcpy(a->data + a->n, chunk, size);
+        a->n += size;
+    }
+    a->chunks++;
+    if (size > a->maxchunk) a->maxchunk = size;
+}
+
 static size_t count_sub(const char *hay, const char *needle) {
     size_t n = 0, l = strlen(needle);
     const char *p = hay;
@@ -226,6 +243,33 @@ int main(void) {
           "buffer of length need without NUL room truncates last byte safely");
     free(full);
 
+    /* Fine region metadata (kind/owner), build id, and streaming JSON. */
+    gs_stack meta_stack;
+    gs_stack_init(&meta_stack);
+    gs_wm_register_meta("global_dedicated", "growable");
+    check(gs_wm_n == 43 && strcmp(gs_wm_rkind[42], "global_dedicated") == 0 &&
+          strcmp(gs_wm_owner[42], "growable") == 0,
+          "register_meta records fine kind and owner");
+    check(strcmp(gs_wm_rkind[0], "indexed") == 0 && gs_wm_owner[0] == NULL,
+          "legacy register keeps indexed kind with null owner");
+    gs_wm_set_build_id("0123456789abcdef");
+    size_t meta_need = gs_wm_snapshot_json_buf(NULL, 0);
+    char *meta_json = (char *)malloc(meta_need + 1);
+    check(meta_json != NULL, "meta snapshot allocated");
+    check(gs_wm_snapshot_json_buf(meta_json, meta_need + 1) == meta_need &&
+          strstr(meta_json, "\"buildId\":\"0123456789abcdef\"") != NULL &&
+          strstr(meta_json, "\"regionKind\":\"global_dedicated\",\"owner\":\"growable\"") != NULL &&
+          strstr(meta_json, "\"overflowed\":false") != NULL,
+          "JSON carries build id, fine region kind and owner");
+    stream_acc acc;
+    memset(&acc, 0, sizeof acc);
+    gs_wm_snapshot_stream(stream_emit, &acc);
+    check(acc.n == meta_need && memcmp(acc.data, meta_json, meta_need) == 0,
+          "streamed snapshot reassembles to buffer JSON exactly");
+    check(acc.chunks > 1 && acc.maxchunk <= 192, "stream emits multiple bounded-size chunks");
+    gs_wm_snapshot_stream(NULL, NULL);
+    free(meta_json);
+
     /* reset_peak pins M_peak to current live M(t). */
     gs_wm_touch(&extra[0], gs_wm_base[2] + 1500);
     check(gs_wm_total == 1500 && gs_wm_peak >= 1500, "live 1500 bytes before reset");
@@ -233,6 +277,24 @@ int main(void) {
     check(gs_wm_peak == 1500 && gs_wm_total == 1500, "reset_peak sets M_peak to current M(t)");
     gs_wm_touch(&extra[0], gs_wm_base[2]);
     check(gs_wm_total == 0 && gs_wm_peak == 1500, "M_peak stays after restore until next reset");
+
+    /* reset_high re-baselines per-region high-water and lowers M_peak to the
+       current live total, leaving live currentBytes and totals untouched. */
+    gs_wm_touch(&extra[1], gs_wm_base[3] + 1000);
+    gs_wm_touch(&extra[1], gs_wm_base[3]);
+    check(gs_wm_high[3] == 1000 && gs_wm_cur[3] == 0 && gs_wm_total == 0,
+          "pre-reset high-water recorded while live returns to zero");
+    gs_wm_reset_high();
+    check(gs_wm_high[3] == 0 && gs_wm_peak == 0, "reset_high clears high-water and lowers peak");
+    gs_wm_touch(&extra[1], gs_wm_base[3] + 600);
+    check(gs_wm_high[3] == 600 && gs_wm_cur[3] == 600 && gs_wm_total == 600,
+          "post-reset growth is measured from the reset point");
+    gs_wm_reset_high();
+    check(gs_wm_high[3] == 600 && gs_wm_cur[3] == 600 && gs_wm_total == 600 &&
+          gs_wm_peak == 600,
+          "reset_high keeps current high when live equals it");
+    gs_wm_touch(&extra[1], gs_wm_base[3]);
+    check(gs_wm_total == 0 && gs_wm_peak == 600, "peak survives restore after reset_high");
 
     /* Gated lock-free M(t)/M_peak concurrency: main holds 3000 on extra[0],
        four workers each hold 10000 -> exact simultaneous peak 43000. */
@@ -253,6 +315,25 @@ int main(void) {
     check(gs_wm_total == 3000, "worker exits remove exactly their own live contribution");
     gs_wm_touch(&extra[0], gs_wm_base[2]);
     check(gs_wm_total == 0, "main hold restore leaves M(t) at zero");
+
+    /* Saturating totals flag overflow instead of wrapping around. */
+    gs_wm_atomic_add_sat(&gs_wm_total, INT64_MAX);
+    check(gs_wm_total == INT64_MAX && !gs_wm_overflowed,
+          "adding up to INT64_MAX does not flag overflow");
+    gs_wm_atomic_add_sat(&gs_wm_total, 1);
+    check(gs_wm_total == INT64_MAX && gs_wm_overflowed,
+          "saturating add pins total at INT64_MAX and flags overflow");
+    size_t ovf_need = gs_wm_snapshot_json_buf(NULL, 0);
+    char *ovf = (char *)malloc(ovf_need + 1);
+    check(ovf != NULL, "overflow snapshot allocated");
+    check(gs_wm_snapshot_json_buf(ovf, ovf_need + 1) == ovf_need && ovf[ovf_need] == 0 &&
+          strstr(ovf, "\"overflowed\":true") != NULL &&
+          strstr(ovf, "\"liveNowBytes\":9223372036854775807") != NULL,
+          "snapshot reports overflow flag with saturated live bytes");
+    free(ovf);
+    gs_wm_atomic_add_sat(&gs_wm_total, -INT64_MAX);
+    gs_wm_overflowed = 0;
+    check(gs_wm_total == 0, "overflow test restores zero before leave");
 
     /* Idempotent leave: double leave neither double-subtracts nor crashes, and
        post-leave snapshot buffer still yields a well-formed empty JSON object. */

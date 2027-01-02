@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "profile": "host",
+  "limits": {
+    "dataStackBytes": 16384,
+    "allowUnknown": false,
+    "allowUnbounded": false
+  },
+  "slots": {
+    "main": { "maxBytes": 16384 }
+  }
+}

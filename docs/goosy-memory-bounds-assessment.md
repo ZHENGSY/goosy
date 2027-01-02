@@ -2,11 +2,12 @@
 
 **Author:** Simon Zheng
 
-**Status:** Phase 1 (compile-time memory report: `--memory-report` /
+**Status:** Phase 1 (compile-time memory report: `--memory-report[=verbose]` /
 `--memory-json` schema version 2) and Phase 2 (opt-in runtime watermarks:
-`-DGS_STACK_WATERMARK=1` text or `-DGS_STACK_WATERMARK_JSON=1` JSON) are
-implemented as opt-in tooling; Phase 3 (enforcement/bounded mode) remains
-Proposed / research. The default memory model, default code generation, ABI,
+`-DGS_STACK_WATERMARK=1` text or `-DGS_STACK_WATERMARK_JSON=1` JSON, or
+`--mem-profile[=json]`) are implemented as opt-in tooling, together with the
+M-MEM-2 budget workflow (`tools/memreport.py`, `docs/memreport-tool.md`); Phase
+3 (enforcement/bounded mode) remains Proposed / research. The default memory model, default code generation, ABI,
 and failure semantics are unchanged. Classification is strict three-state:
 `bounded` (statically proven finite bound), `unknown` (analysis cannot prove a
 bound from available input/runtime/contract information), and `unbounded`
@@ -148,8 +149,8 @@ stack reuse.
   (Phase 1) plus opt-in runtime watermarks/peak reporting (Phase 2). They add
   real diagnostic value, align with existing `--stacks`/`trim_memory`/stack
   assignment, and can be implemented without touching default codegen,
-  ABI, or the memory model. Phase 1 and Phase 2 are now implemented; the next
-  arranged tooling step is M-MEM-2 in §5.
+  ABI, or the memory model. Phase 1, Phase 2 and the M-MEM-2 budget tool are
+  now implemented; M-MEM-3 (bounded execution mode) remains design-gated.
 - **No, not as a core default goal yet:** recoverable OOM handling and
   guaranteed bounded memory for all programs. They conflict with the
   no-capacity-check bump model, abort semantics, and zero-runtime-cost default;
@@ -175,8 +176,8 @@ a proof/observation workflow.
 
 | Track | Status | Scope | Why it matters for Goosy |
 |---|---|---|---|
-| **M-MEM-1 — Compile-time report + opt-in runtime watermarks** | **Implemented** | `--memory-report`, `--memory-json` (schema v2), `-DGS_STACK_WATERMARK=1` / `-DGS_STACK_WATERMARK_JSON=1`. Structural `N`, reservation configuration, strict `bounded`/`unknown`/`unbounded` classification with reasons; per-region high-water and simultaneous `M(t)`/`program_peak_live_memory`; static-dynamic cross-validation fixtures. Default C/ABI unchanged. | No other mainstream target exposes this combination directly from a statically assigned stack structure. It turns Goose's structural bound into an honest partial capacity/peak report instead of a false promise. |
-| **M-MEM-2 — Profile and budget workflow tooling** | **Partially implemented / remaining tooling arranged** | Machine-readable opt-in watermark/profile output and cross-validation checks exist. Remaining: a `tools/memreport.py` workflow correlating static `--memory-json` with runtime profiles (per-stack proven bound vs. observed high-water, simultaneous peak, unknown/unbounded reasons, worker/thread-cap accounting) and CI gates (e.g. require bounded main stacks or check an observed peak against a supplied budget). Tooling only; no compiler semantics change or default hooks. | Completes the proof/observation loop for CI, capacity planning, embedded/WASM preparation, and regression detection. It makes Goosy's structural stack knowledge actionable without pretending the analysis is complete. |
+| **M-MEM-1 — Compile-time report + opt-in runtime watermarks** | **Implemented (M1 identity/attribution/snapshot APIs included)** | `--memory-report[=verbose]`, `--memory-json` (schema v2), `--mem-profile[=json]`, `-DGS_STACK_WATERMARK=1` / `-DGS_STACK_WATERMARK_JSON=1`. Structural `N`, reservation configuration, strict `bounded`/`unknown`/`unbounded` classification with reasons; stable `buildId` shared by static and runtime records; fine region identity (`slotId`, `kind`/`regionKind`, `owner`); per-slot `contributors`; per-region high-water and simultaneous `M(t)`/`program_peak_live_memory` with saturating totals/`overflowed`; `gs_wm_snapshot_stream`, `gs_wm_reset_high`, `GS_WM_NO_EXIT_REPORT`; static-dynamic cross-validation fixtures and default-output byte baseline. Default C/ABI unchanged. | No other mainstream target exposes this combination directly from a statically assigned stack structure. It turns Goose's structural bound into an honest partial capacity/peak report instead of a false promise. |
+| **M-MEM-2 — Profile and budget workflow tooling** | **Implemented (v1)** | `tools/memreport.py` (`static`/`run`/`check`) correlates static `--memory-json` v2 with runtime watermark records against a validated `budget-plan.json` v1, gates unknown/unbounded/static bounds/slot budgets/data-stack totals, verifies `buildId`, region identity and observed high-water <= static bound, and enforces exit codes `0/1/2/3`; self-tested by `test/test_memreport.py` in `tools/sync_check.py`. `nativeStackBytes` is honestly reported unverifiable in v1 (native SU analysis pending). Tooling only; no compiler semantics change or default hooks. | Completes the proof/observation loop for CI, capacity planning, embedded/WASM preparation, and regression detection. It makes Goosy's structural stack knowledge actionable without pretending the analysis is complete. |
 | **M-MEM-3 — Opt-in bounded execution mode** | **Proposed / design-gated** | A separate execution mode/target that enforces a supplied budget at page/chunk granularity and reports a distinct resource failure instead of silently exceeding the budget. Never the default; requires a design note and admission review. | This would give Goosy a bounded *runtime* variant for embedded/WASM/quota-sensitive deployments, while preserving the zero-runtime-cost default. Revisit after M-MEM-2 proves the workflow is useful. |
 | **Research — input constraints and resource complexity** | **Long-term research** | Caller-supplied input constraints that turn `unknown` entries into concrete conservative budgets; symbolic `M = f(input size, control paths, concurrency)` analysis over stack reuse. | Could become a genuinely unique static-analysis capability, but general resource bounds are undecidable; start with single-data-structure symbolic bounds only after M-MEM-2 evidence. |
 

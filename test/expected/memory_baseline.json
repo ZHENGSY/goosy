@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "description": "Byte-identical baseline for default (no new flag/macro) generated C/header; see docs/goosy-memory-report-schema.md.",
+  "fixtures": [
+    {
+      "kind": "c",
+      "source": "test/runtime/memory_states.goose",
+      "sha256": "c4351fc89b5837d3f76974722c7e814e731a2cd6e25cad8ac8e0a608d94e0765"
+    },
+    {
+      "kind": "c",
+      "source": "test/runtime/memory_reuse_sequential.goose",
+      "sha256": "a1d21dc23128ed3a8255f67b01c77fb5e0d98fbe5919f406d2d44aad1d2b8577"
+    },
+    {
+      "kind": "c",
+      "source": "test/runtime/memory_worker_bounds.goose",
+      "sha256": "8b5bd043a1748596e4a0fa1296118a2544f98bbbb747cff25cac809e18886a76"
+    },
+    {
+      "kind": "c",
+      "source": "test/runtime/memory_classification_matrix.goose",
+      "sha256": "4b7a1ff760a4772fda39ab10cb875a9c3e48e335ee4eb1533b594c03ac6ba5e4"
+    },
+    {
+      "kind": "c",
+      "source": "test/runtime/memory_bounded_loop.goose",
+      "sha256": "6ea62ed9ddade3338e20b59971de4f6247261a99df14ed5554d2257d3f99758b"
+    },
+    {
+      "kind": "c",
+      "source": "test/runtime/stack_watermark.goose",
+      "sha256": "f37feb749643e01cc6b34290a755f67fdb35c7581b36ae1bb6154b2eda5b28a8"
+    },
+    {
+      "kind": "header",
+      "source": "test/runtime/watermark_library.goose",
+      "sha256": "4c7f280cb8c5e5aab810db305a9361ecbbad649c14c1f83c55365fb0d0aa439a",
+      "headerSha256": "d3aa3534ddb68fbfe2f63c901ebb7ec5e3652517c605147bb02b671ed5fa4496"
+    }
+  ]
+}

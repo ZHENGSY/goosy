@@ -38,7 +38,7 @@ Two consequences:
 
 | Priority | Candidate | What it provides | Why it fits the model | Implementation notes / evidence |
 |---|---|---|---|---|
-| **P1** | **Memory report and profiling** | Compile-time per-stack bounded/unknown classification with reasons; opt-in runtime high-water/peak observation (`M(t)`/`M_peak`). | Tooling only; uses existing stack assignment/bump pointers; off by default; no ABI/codegen change. See [`goosy-memory-bounds-assessment.md`](goosy-memory-bounds-assessment.md). | Phase 1 (report) then Phase 2 (watermark); honest `unknown/unbounded` reasons; default C unchanged. |
+| **P1 (implemented)** | **Memory report, profiling and budget gate** | Compile-time per-stack strict `bounded`/`unknown`/`unbounded` classification with reasons, stable `buildId`, region identity/contributors; opt-in runtime high-water/peak observation (`region_high_watermark`, `M(t)`, `program_peak_live_memory`); `tools/memreport.py` budget/gate workflow. | Tooling only; uses existing stack assignment/bump pointers; off by default; no ABI/codegen change. See [`goosy-memory-bounds-assessment.md`](goosy-memory-bounds-assessment.md), [`goosy-memory-report-schema.md`](goosy-memory-report-schema.md), [`memreport-tool.md`](memreport-tool.md). | M-MEM-1 and M-MEM-2 v1 implemented; default C byte-identical; bounded execution mode remains design-gated. |
 | **P1** | **`packages/syscaps`** (working name: production capability wrappers for OS/IO) | Capability interfaces for a bounded set of system authorities (`Clock`, `Fs`, `Env`, `Stdio`, maybe `Proc`/`Net` subset) with default implementations delegating to the existing `std`/`os` layer, plus deterministic mocks compatible with `capkit`. | Turns Goosy's compile-time authority contracts into an application-visible boundary without changing stdlib or adding runtime DI. | Ordinary package; no heap; only subset of operations with clear contracts; docs/samples showing `provide` test wiring. Decide whether blessed/default; keep `std` direct APIs untouched for compatibility. |
 | **P1** | **`packages/bounded`** | Fixed-capacity helpers built on `T[..N]`/`T[N]` and pools: ring buffer/queue, bounded text/sink, checked append returning `bool`/optional, bounded set/map wrapper or capped dictionary helper. | Makes "known capacity" explicit in code, complementing memory reports and design boundaries. No allocator or runtime dispatch. | Ordinary package with fixed-size values; explicit overflow behavior at API surface; tests for full/empty/wrap; no unbounded fallback. |
 | **P2** | **Refinement boundary helpers (`packages/validate` or domain package pattern)** | Domain validation functions that check runtime input and only then return the refined alias (e.g. `parse_port`), plus documented guidance for untrusted-input boundaries. | Keeps refinements compile-time-only (no runtime traps) while making the trust boundary explicit and reusable. | No generic predicate reflection; domain-specific constructors returning optional/`bool` + value; docs/tests showing validation at boundary. |
@@ -82,8 +82,9 @@ lanes above.
 
 ## 5. Suggested sequence
 
-1. **Memory report/profiling** (Phase 1 → Phase 2; Phase 3 bounded mode only
-   after separate design review).
+1. **Memory report/profiling and budget gate** (M-MEM-1 and M-MEM-2 v1 are
+   implemented; M-MEM-3 bounded execution mode only after separate design
+   review).
 2. **`packages/syscaps`** (authority boundary library) and **`packages/bounded`**
    (capacity-explicit containers), each with samples/tests and docs.
 3. **Validation boundary helpers** + **capaudit/tooling polish**.

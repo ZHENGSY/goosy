@@ -209,6 +209,18 @@ inline void AddReason(vector<string> &v, const string &r) {
     v.push_back(r);
 }
 
+inline void AddContributor(CodeGen::StackSlotInfo &dst, const CodeGen::SlotContributor &c) {
+    for (auto &x : dst.contributors)
+        if (x.fn == c.fn && x.line == c.line && x.cls == c.cls && x.bound == c.bound &&
+            x.reason == c.reason)
+            return;
+    if (dst.contributors.size() >= 32) {
+        dst.contributorsTruncated = true;
+        return;
+    }
+    dst.contributors.push_back(c);
+}
+
 inline void MergeSlotInfo(CodeGen::StackSlotInfo &a, const CodeGen::StackSlotInfo &b,
                           bool &seen) {
     if (!seen) {
@@ -228,6 +240,10 @@ inline void MergeSlotInfo(CodeGen::StackSlotInfo &a, const CodeGen::StackSlotInf
         a.reason = reason;
     }
     a.cls = joined;
+    if (a.kind.empty()) a.kind = b.kind;
+    if (a.owner.empty()) a.owner = b.owner;
+    for (auto &c : b.contributors) AddContributor(a, c);
+    if (b.contributorsTruncated) a.contributorsTruncated = true;
 }
 
 inline const char *ClassName(MemClass c) {
@@ -290,18 +306,30 @@ inline CodeGen::StackSlotInfo CodeGen::ClassifyStackType(TypeExpr *t, const char
 }
 
 inline void CodeGen::NoteStackSlot(FnSpec *sp, int k, const StackSlotInfo &info) {
+    using namespace memreport_detail;
+    auto full = info;
+    if (full.kind.empty()) full.kind = "indexed";
+    if (full.contributors.empty()) {
+        SlotContributor c;
+        c.fn = sp ? string(sp->sf->qname) : string("global-initializers");
+        c.line = srcline.line;
+        c.cls = full.cls;
+        c.bound = full.cls == MemClass::Bounded ? full.bound : 0;
+        c.reason = full.reason;
+        full.contributors.push_back(c);
+    }
     auto it = stackslots.find(sp);
     if (it == stackslots.end()) {
-        stackslots[sp][k] = info;
+        stackslots[sp][k] = full;
         return;
     }
     auto sit = it->second.find(k);
     if (sit == it->second.end()) {
-        it->second[k] = info;
+        it->second[k] = full;
         return;
     }
     bool seen = true;
-    memreport_detail::MergeSlotInfo(sit->second, info, seen);
+    MergeSlotInfo(sit->second, full, seen);
 }
 
 namespace memreport_detail {
@@ -541,18 +569,79 @@ inline void WriteJsonClass(string &s, MemClass cls, int64_t bound) {
     else s += "null";
 }
 
-inline void WriteJsonSlot(string &s, int64_t index, const CodeGen::StackSlotInfo &st) {
-    Append(s, "{\"index\":", index, ", ");
+inline void WriteJsonContributors(string &s, const CodeGen::StackSlotInfo &st) {
+    s += ", \"contributors\": [";
+    for (size_t i = 0; i < st.contributors.size(); i++) {
+        if (i) s += ", ";
+        auto &c = st.contributors[i];
+        s += "{\"function\": ";
+        JsonQuote(s, c.fn);
+        Append(s, ", \"line\": ", c.line, ", ");
+        WriteJsonClass(s, c.cls, c.bound);
+        s += ", \"reason\":";
+        if (c.cls == MemClass::Bounded || c.reason.empty()) s += "null";
+        else JsonQuote(s, c.reason);
+        s += "}";
+    }
+    s += "]";
+    Append(s, ", \"contributorsTruncated\": ", st.contributorsTruncated ? "true" : "false");
+}
+
+inline void WriteJsonSlot(string &s, int64_t index, const CodeGen::StackSlotInfo &st,
+                          const string &progOwner) {
+    Append(s, "{\"index\":", index, ", \"slotId\":\"indexed:", index,
+           "\", \"kind\":");
+    JsonQuote(s, st.kind.empty() ? "indexed" : st.kind);
+    s += ", \"owner\": ";
+    JsonQuote(s, st.owner.empty() ? progOwner : st.owner);
+    s += ", ";
     WriteJsonClass(s, st.cls, st.bound);
     s += ", \"reason\":";
     if (st.cls == MemClass::Bounded || st.reason.empty()) s += "null";
     else JsonQuote(s, st.reason);
+    WriteJsonContributors(s, st);
     s += "}";
 }
 
 }  // namespace memreport_detail
 
-inline void CodeGen::MemoryReport(FILE *out, const StackConfig &cfg, int64_t maxconworkers) {
+// Stable compile fingerprint of the generated program body (head + result),
+// normalized by dropping observation-only lines (anything mentioning gs_wm_ /
+// GS_WM_ or the build-id export symbol). Toggling GS_STACK_WATERMARK* or
+// --mem-profile therefore leaves buildId unchanged, while any source or
+// codegen change that alters the generated program C changes it.
+inline void CodeGen::ComputeBuildId() {
+    uint64_t h = 1469598103934665603ULL;
+    auto feed = [&](unsigned char c) {
+        h ^= (uint64_t)c;
+        h *= 1099511628211ULL;
+    };
+    auto feedText = [&](string_view t) { for (char c : t) feed((unsigned char)c); };
+    feedText("goosy-buildid-v1\n");
+    auto feedPart = [&](const string &part) {
+        size_t pos = 0;
+        while (pos < part.size()) {
+            size_t eol = part.find('\n', pos);
+            if (eol == string::npos) eol = part.size();
+            string_view line(part.data() + pos, eol - pos);
+            if (line.find("gs_wm_") == string_view::npos &&
+                line.find("GS_WM_") == string_view::npos) {
+                feedText(line);
+                feed('\n');
+            }
+            if (eol == part.size()) break;
+            pos = eol + 1;
+        }
+    };
+    feedPart(head);
+    feedPart(result);
+    char buf[17];
+    snprintf(buf, sizeof buf, "%016llx", (unsigned long long)h);
+    buildid = buf;
+}
+
+inline void CodeGen::MemoryReport(FILE *out, const StackConfig &cfg, int64_t maxconworkers,
+                                  bool verbose) {
     using namespace memreport_detail;
     auto mainstacks = ProgramStacks(MainRoots(), true);
     auto mainAbs = CollectAbsStacks(*this, [&] {
@@ -599,6 +688,15 @@ inline void CodeGen::MemoryReport(FILE *out, const StackConfig &cfg, int64_t max
                 fprintf(out, "  stack %lld: %s: %s\n", (long long)i, ClassName(st.cls),
                         st.reason.c_str());
             }
+            if (verbose)
+                for (auto &c : st.contributors) {
+                    fprintf(out, "    from %s", c.fn.c_str());
+                    if (c.line > 0) fprintf(out, ":%d", c.line);
+                    if (c.cls == MemClass::Bounded)
+                        fprintf(out, " (bounded, <= %s)\n", FmtSize((uint64_t)c.bound).c_str());
+                    else
+                        fprintf(out, " (%s: %s)\n", ClassName(c.cls), c.reason.c_str());
+                }
         }
         if (s.dedicated > 0) {
             auto &d = s.dedicatedInfo;
@@ -618,6 +716,20 @@ inline void CodeGen::MemoryReport(FILE *out, const StackConfig &cfg, int64_t max
                     fprintf(out, "  dedicated slot %lld (region %lld): %s: %s\n",
                             (long long)j, (long long)(s.dataStacks + (int64_t)j),
                             ClassName(ds.cls), ds.reason.c_str());
+                if (verbose && (ds.kind.size() || !ds.contributors.empty())) {
+                    fprintf(out, "    regionKind %s, owner %s\n",
+                            ds.kind.empty() ? "dedicated" : ds.kind.c_str(),
+                            ds.owner.c_str());
+                    for (auto &c : ds.contributors) {
+                        fprintf(out, "    from %s", c.fn.c_str());
+                        if (c.line > 0) fprintf(out, ":%d", c.line);
+                        if (c.cls == MemClass::Bounded)
+                            fprintf(out, " (bounded, <= %s)\n",
+                                    FmtSize((uint64_t)c.bound).c_str());
+                        else
+                            fprintf(out, " (%s: %s)\n", ClassName(c.cls), c.reason.c_str());
+                    }
+                }
             }
         }
         if (s.cls == MemClass::Bounded) {
@@ -695,7 +807,9 @@ inline void CodeGen::MemoryJson(string &out, const StackConfig &cfg, int64_t max
     for (auto &w : winfo) wsums.push_back(&w.s);
     uint64_t per = cfg.reserve + cfg.gap;
     uint64_t totalRegions = per ? cfg.budget / per : 0;
-    out += "{\n  \"version\": 2,\n  \"byteUnit\": \"bytes\",\n  \"configuration\": {";
+    out += "{\n  \"version\": 2,\n  \"buildId\": ";
+    JsonQuote(out, buildid);
+    out += ",\n  \"byteUnit\": \"bytes\",\n  \"configuration\": {";
     Append(out, "\"stackReserveBytes\": ", cfg.reserve, ", \"guardGapBytes\": ", cfg.gap,
            ", \"budgetBytes\": ", cfg.budget, ", \"regionsInBudget\": ", totalRegions,
            ", \"maxStacks\": ", cfg.maxstacks, "},\n");
@@ -704,7 +818,7 @@ inline void CodeGen::MemoryJson(string &out, const StackConfig &cfg, int64_t max
     // program's runtime registry index (dataStacks + slot); [].slot is the
     // 0-based position in the dedicated group (regions[index].kind is
     // "dedicated").
-    auto writeProgFields = [&](const Summary &s) {
+    auto writeProgFields = [&](const Summary &s, const string &progOwner) {
         Append(out, "\"dataStacks\": ", s.dataStacks,
                ", \"dedicatedStacks\": ", s.dedicated, ", \"regions\": ", s.regions, ", ");
         WriteJsonClass(out, s.cls, s.bound);
@@ -721,23 +835,30 @@ inline void CodeGen::MemoryJson(string &out, const StackConfig &cfg, int64_t max
             if (j) out += ", ";
             const auto &ds = s.dedSlots[j];
             Append(out, "{\"index\": ", s.dataStacks + (int64_t)j, ", \"slot\": ", (int64_t)j,
-                   ", \"classification\": \"", ClassName(ds.cls), "\", \"boundBytes\": ");
+                   ", \"slotId\": \"dedicated:", (int64_t)j, "\", \"kind\": ");
+            JsonQuote(out, ds.kind.empty() ? "global_dedicated" : ds.kind);
+            out += ", \"owner\": ";
+            JsonQuote(out, ds.owner);
+            out += ", \"classification\": \"";
+            out += ClassName(ds.cls);
+            out += "\", \"boundBytes\": ";
             if (ds.cls == MemClass::Bounded) Append(out, ds.bound);
             else out += "null";
             out += ", \"reason\":";
             if (ds.cls == MemClass::Bounded || ds.reason.empty()) out += "null";
             else JsonQuote(out, ds.reason);
+            WriteJsonContributors(out, ds);
             out += "}";
         }
         out += "], \"stacks\": [";
         for (size_t i = 0; i < s.stacks.size(); i++) {
             if (i) out += ", ";
-            WriteJsonSlot(out, (int64_t)i, s.stacks[i]);
+            WriteJsonSlot(out, (int64_t)i, s.stacks[i], progOwner);
         }
         out += "]";
     };
     out += "  \"main\": {";
-    writeProgFields(mainS);
+    writeProgFields(mainS, "main");
     out += "},\n  \"workers\": [";
     for (size_t i = 0; i < winfo.size(); i++) {
         auto &w = winfo[i];
@@ -745,7 +866,7 @@ inline void CodeGen::MemoryJson(string &out, const StackConfig &cfg, int64_t max
         out += "\n    {\"name\": ";
         JsonQuote(out, w.name);
         out += ", ";
-        writeProgFields(w.s);
+        writeProgFields(w.s, w.name);
         out += "}";
     }
     if (!winfo.empty()) out += "\n  ";

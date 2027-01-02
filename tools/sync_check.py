@@ -14,6 +14,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -68,6 +69,42 @@ def main() -> int:
     if not Path(exe).exists():
         print(f"compiler not found: {exe}", file=sys.stderr)
         return 2
+
+    # Default-output baseline: the opt-in memory-report flags and watermark
+    # macros must leave generated C/headers byte-identical when unused
+    # (test/expected/memory_baseline.json, documented in
+    # docs/goosy-memory-report-schema.md §6).
+    baseline = ROOT / "test" / "expected" / "memory_baseline.json"
+    if baseline.exists():
+        print("== default output baseline ==")
+        bl = json.loads(baseline.read_text(encoding="utf-8"))
+        bl_ok = True
+        with tempfile.TemporaryDirectory(prefix="goosy_baseline_") as td:
+            for it in bl.get("fixtures", []):
+                cfile = Path(td) / "out.c"
+                hfile = Path(td) / "out.h"
+                cmd = [exe, "-o", str(cfile)]
+                if it["kind"] == "header":
+                    cmd += ["--header", str(hfile)]
+                cmd.append(it["source"])
+                p = run(cmd, timeout=180)
+                if p.returncode != 0:
+                    fail(f"baseline cgen {it['source']}", p.stdout + p.stderr)
+                    bl_ok = False
+                    break
+                if hashlib.sha256(cfile.read_bytes()).hexdigest() != it["sha256"]:
+                    fail(f"baseline C changed {it['source']}",
+                         "default generated C differs from test/expected/memory_baseline.json")
+                    bl_ok = False
+                    break
+                if it["kind"] == "header" and \
+                        hashlib.sha256(hfile.read_bytes()).hexdigest() != it["headerSha256"]:
+                    fail(f"baseline header changed {it['source']}",
+                         "default generated header differs from test/expected/memory_baseline.json")
+                    bl_ok = False
+                    break
+        if bl_ok:
+            print(f"ok baseline ({len(bl.get('fixtures', []))} fixtures)")
 
     # Optional git baseline diagnostics.
     p = run(["git", "merge-base", "--is-ancestor", "upstream/master", "HEAD"])
@@ -350,8 +387,44 @@ def main() -> int:
                 dmain.get("dataStacks", 0), dmain.get("dataStacks", 0) + len(ded_entries))):
             fail("memory dedicatedEntries indices", pdg.stdout + pdg.stderr)
             mem_ok = False
+        else:
+            bid = drep.get("buildId")
+            if not (isinstance(bid, str) and len(bid) == 16
+                    and all(ch in "0123456789abcdef" for ch in bid)):
+                fail("memory buildId format", pdg.stdout)
+                mem_ok = False
+            elif [e.get("kind") for e in ded_entries] != ["global_dedicated",
+                                                           "global_dedicated",
+                                                           "pool_freelist"] \
+                    or [e.get("owner") for e in ded_entries] != ["grow", "pool", "pool"] \
+                    or any(not e.get("contributors") for e in ded_entries):
+                fail("memory region identity", json.dumps(ded_entries))
+                mem_ok = False
+            elif mem_ok:
+                pr = run([exe, "run", "-DGS_STACK_WATERMARK_JSON=1", str(dg)], timeout=120)
+                recs = wm_records(pr.stderr) if pr.returncode == 0 else None
+                main_rec = next((r for r in (recs or []) if r.get("thread") == "main"), None)
+                ded_runtime = [(r.get("regionKind"), r.get("owner"))
+                               for r in (main_rec or {}).get("regions", [])
+                               if r.get("kind") == "dedicated"]
+                if (main_rec is None or main_rec.get("buildId") != bid
+                        or ded_runtime != [("global_dedicated", "grow"),
+                                           ("global_dedicated", "pool"),
+                                           ("pool_freelist", "pool")]):
+                    fail("memory identity runtime alignment",
+                         pr.stdout + pr.stderr + "\n" + json.dumps(ded_runtime))
+                    mem_ok = False
     if mem_ok:
         print("ok memory report / watermark / cross-validation")
+
+    # memreport tool self-checks (budget gate, offline check, exit codes).
+    print("== memreport tool ==")
+    p = run([sys.executable, str(ROOT / "test" / "test_memreport.py"), "--goosy", exe],
+            timeout=300)
+    if p.returncode != 0:
+        fail("memreport tool", p.stdout + p.stderr)
+    else:
+        print("ok memreport tool")
     # Claims / capaudit smoke checks.
     print("== claims / capaudit ==")
     sample46 = ROOT / "samples" / "46_goosy_capability_patterns.goose"

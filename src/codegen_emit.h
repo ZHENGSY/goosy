@@ -1110,10 +1110,19 @@ inline void CodeGen::InitGlobalStack(VarDef *d) {
         auto info = ClassifyStackType(d->type, nullptr);
         if (info.cls != MemClass::Bounded && !info.reason.empty())
             info.reason = "dedicated global stack: " + info.reason;
+        info.kind = "global_dedicated";
+        info.owner = string(d->name);
+        SlotContributor c;
+        c.fn = "global-initializers";
+        c.line = d->line.line;
+        c.cls = info.cls;
+        c.bound = info.cls == MemClass::Bounded ? info.bound : 0;
+        c.reason = info.reason;
+        info.contributors.push_back(c);
         globalStackSlots.push_back(info);
     }
     L("gs_stack_init(", stk, ");");
-    if (stackwatermark) L("gs_wm_register();");
+    if (stackwatermark) L("gs_wm_register_meta(\"global_dedicated\", ", CStr(d->name), ");");
     if (IsResz(d->type) && IsFrameObj(d->type)) {
         // The tail header is set when the value is constructed.
     } else if (IsResz(d->type)) {
@@ -1128,9 +1137,17 @@ inline void CodeGen::InitGlobalStack(VarDef *d) {
         StackSlotInfo fl;
         fl.cls = MemClass::Unbounded;
         fl.reason = "dedicated global stack: reusable pool freelist can grow with its pool";
+        fl.kind = "pool_freelist";
+        fl.owner = string(d->name);
+        SlotContributor fc;
+        fc.fn = "global-initializers";
+        fc.line = d->line.line;
+        fc.cls = fl.cls;
+        fc.reason = fl.reason;
+        fl.contributors.push_back(fc);
         globalStackSlots.push_back(fl);
         L("gs_stack_init(", p.second, ");");
-        if (stackwatermark) L("gs_wm_register();");
+        if (stackwatermark) L("gs_wm_register_meta(\"pool_freelist\", ", CStr(d->name), ");");
         L(p.first, ".base = ", Top(p.second), ";");
         L(p.first, ".len = 0;");
     }
@@ -1162,7 +1179,9 @@ inline void CodeGen::EmitProgramInit() {
                  "    if (gs_program_initialized) return;\n"
                  "    gs_rt_init(argc, argv, ", mainstacks, ", ", mainstacks + globalregions,
            ", ", workerregions, ");\n");
-    if (stackwatermark) Append(code, "    gs_wm_register();\n");
+    if (stackwatermark)
+        Append(code, "    gs_wm_set_build_id(GS_WM_BUILD_ID);\n"
+                     "    gs_wm_register_meta(\"indexed\", \"main\");\n");
     // The shared libraries' functions, before a global's initializer could
     // call one: on the main thread, before any worker exists, so the
     // pointers are written once here and read thereafter without
@@ -1201,8 +1220,9 @@ inline void CodeGen::EmitProgramInit() {
         Append(code, hostexport, "void goose_exit(void) {\n"
                      "    if (!gs_program_initialized) return;\n"
                      "    gs_entry_state = 0;\n",
-                     stackwatermark ? (stackwatermarkjson ? "    gs_wm_report_json();\n"
-                                                           : "    gs_wm_report();\n") : "",
+                     stackwatermark ? (stackwatermarkjson
+                                           ? "    gs_wm_report_exit(1, GS_WM_NO_EXIT_REPORT);\n"
+                                           : "    gs_wm_report_exit(0, GS_WM_NO_EXIT_REPORT);\n") : "",
                      stackwatermark ? "    gs_wm_leave();\n" : "",
                      "    gs_rt_stop();\n"
                      "    gs_aligned_free(gs_stks);\n"
@@ -1329,9 +1349,12 @@ inline string CodeGen::ExportHeader() {
               "void goose_exit(void);\n";
     if (stackwatermark)
         header += "size_t gs_wm_snapshot_json_buf(char *buf, size_t cap);\n"
+                  "typedef void (*gs_wm_emit_fn)(const char *chunk, size_t size, void *ctx);\n"
+                  "void gs_wm_snapshot_stream(gs_wm_emit_fn emit, void *ctx);\n"
                   "void gs_wm_snapshot_report(void);\n"
                   "void gs_wm_snapshot_json(void);\n"
-                  "void gs_wm_reset_peak(void);\n";
+                  "void gs_wm_reset_peak(void);\n"
+                  "void gs_wm_reset_high(void);\n";
     header += exportprotos;
     header += "#ifdef __cplusplus\n}\n#endif\n";
     return header;
@@ -1344,8 +1367,9 @@ inline void CodeGen::EmitMain() {
     Append(code, "int main(int argc, char **argv) {\n    GS_SIMD_REQUIRE();\n"
                  "    gs_raise_main_stack();\n    gs_program_init(argc, argv);\n",
            MainCall(), "    gs_rt_stats();\n",
-           stackwatermark ? (stackwatermarkjson ? "    gs_wm_report_json();\n"
-                                                 : "    gs_wm_report();\n") : "",
+           stackwatermark ? (stackwatermarkjson
+                                 ? "    gs_wm_report_exit(1, GS_WM_NO_EXIT_REPORT);\n"
+                                 : "    gs_wm_report_exit(0, GS_WM_NO_EXIT_REPORT);\n") : "",
            stackwatermark ? "    gs_wm_leave();\n" : "",
            "    return 0;\n}\n");
 }

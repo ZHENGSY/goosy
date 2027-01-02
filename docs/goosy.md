@@ -22,6 +22,9 @@ Design boundaries (what Goose/Goosy are not designed for):
 [goosy-design-boundaries-zh.md](goosy-design-boundaries-zh.md) (Chinese).
 Memory bound analysis and OOM handling assessment:
 [goosy-memory-bounds-assessment.md](goosy-memory-bounds-assessment.md).
+Memory report/watermark schema:
+[goosy-memory-report-schema.md](goosy-memory-report-schema.md).
+Memory budget workflow tool: [memreport-tool.md](memreport-tool.md).
 Feature and library candidate assessment:
 [goosy-feature-candidates.md](goosy-feature-candidates.md).
 

@@ -408,20 +408,25 @@ once) statically; capacity bounds and physical-memory bounds depend on input,
 control flow, platform commit policy, and concurrency. Goosy does **not**
 promise bounded memory for every program. The opt-in direction, in order, is:
 
-1. **M-MEM-1 (Implemented):** opt-in compile-time memory report
-   (`--memory-report` / `--memory-json` schema v2) with strict
-   `bounded`/`unknown`/`unbounded` classification and reasons (no codegen or
-   ABI change), plus opt-in runtime watermark observation
-   (`-DGS_STACK_WATERMARK=1` text / `-DGS_STACK_WATERMARK_JSON=1`) separating
-   `region_high_watermark` from simultaneous `M(t)`/`program_peak_live_memory`,
-   with static-dynamic cross-validation fixtures. Off by default; schema and
-   metric definitions are in [`goosy-memory-report-schema.md`](goosy-memory-report-schema.md).
-2. **M-MEM-2 (Partially implemented; remaining tooling arranged):**
-   machine-readable watermark JSON and cross-validation checks are implemented;
-   remaining is a `tools/memreport.py` workflow correlating static reports with
-   observed high-water/peak and supporting CI gates (for example requiring
-   bounded main stacks or checking an observed peak against a supplied budget).
-   Tooling only; no default codegen hooks.
+1. **M-MEM-1 (Implemented, including M1 identity/attribution):** opt-in
+   compile-time memory report (`--memory-report[=verbose]` / `--memory-json`
+   schema v2) with strict `bounded`/`unknown`/`unbounded` classification and
+   reasons, stable `buildId`, fine region identity (`slotId`, `kind`/`regionKind`,
+   `owner`) and per-slot `contributors` (no codegen or ABI change when
+   watermark is off), plus opt-in runtime watermark observation
+   (`-DGS_STACK_WATERMARK=1` text / `-DGS_STACK_WATERMARK_JSON=1`, or
+   `--mem-profile[=json]`) separating `region_high_watermark` from simultaneous
+   `M(t)`/`program_peak_live_memory`, with streaming snapshots, reset APIs,
+   saturating totals/`overflowed`, static-dynamic cross-validation fixtures and
+   a default-output byte baseline. Off by default; schema and metric
+   definitions are in [`goosy-memory-report-schema.md`](goosy-memory-report-schema.md).
+2. **M-MEM-2 (Implemented, v1):** `tools/memreport.py` (`static`/`run`/`check`)
+   correlates static reports with observed high-water/peak and gates a
+   `budget-plan.json` v1 (unknown/unbounded gates, slot/data-stack budgets,
+   build-id and region identity checks, `--max-concurrent-workers` contract);
+   `nativeStackBytes` is explicitly unverifiable in v1. See
+   [`memreport-tool.md`](memreport-tool.md). Tooling only; no default codegen
+   hooks.
 3. **M-MEM-3 (Proposed / design-gated):** only after M-MEM-2 proves useful, an
    opt-in bounded execution mode with budget checks at page/chunk granularity
    and distinct failure semantics (never the default).

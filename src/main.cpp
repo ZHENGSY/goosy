@@ -861,8 +861,13 @@ R"(  --stats               Print what the compile did: the declarations parsed,
                         take, and the cap that puts on hardware_threads().
   --memory-report       Report the program's data stacks and their statically
                         derived bounded/unknown/unbounded classification with
-                        reasons.
-  --memory-json         The same as JSON (schema version 2).
+                        reasons. --memory-report=verbose adds per-slot
+                        contributors (function and line).
+  --memory-json         The same as JSON (schema version 2, including buildId,
+                        slot contributors and region kind/owner metadata).
+  --mem-profile[=json]  Sugar for -DGS_STACK_WATERMARK=1 (or
+                        -DGS_STACK_WATERMARK_JSON=1): opt-in runtime watermark
+                        observation; the -D macros remain the semantic entry.
   --max-concurrent-workers N
                         Explicit contract bound on concurrent worker instances
                         for total.boundBytes in the memory report. Without it,
@@ -1708,7 +1713,8 @@ int Main(int argc, char **argv) {
     auto simdmin = 0, simdmax = 2;
     auto noelide = false;
     auto stacks = false;
-    auto memoryreport = false, memoryjson = false;
+    auto memoryreport = false, memoryreportverbose = false, memoryjson = false;
+    int memprofile = -1;   // --mem-profile[=json]: sugar for the -D macros.
     int64_t maxconworkers = -1;
     auto stats = false;
     auto forcejit = false, standalone = false, shared = false;
@@ -1752,7 +1758,21 @@ int Main(int argc, char **argv) {
         else if (arg == "--specs") specs = true;
         else if (arg == "--stacks") stacks = true;
         else if (arg == "--memory-report") memoryreport = true;
+        else if (arg == "--memory-report=verbose") {
+            memoryreport = true;
+            memoryreportverbose = true;
+        }
+        else if (arg.rfind("--memory-report=", 0) == 0) {
+            fprintf(stderr, "--memory-report takes no value or =verbose, not %s\n", arg.c_str());
+            return 1;
+        }
         else if (arg == "--memory-json") memoryjson = true;
+        else if (arg == "--mem-profile" || arg == "--mem-profile=text") memprofile = 0;
+        else if (arg == "--mem-profile=json") memprofile = 1;
+        else if (arg.rfind("--mem-profile=", 0) == 0) {
+            fprintf(stderr, "--mem-profile takes no value, =text or =json, not %s\n", arg.c_str());
+            return 1;
+        }
         else if (arg == "--max-concurrent-workers") {
             if (i + 1 >= argc) {
                 fprintf(stderr, "--max-concurrent-workers takes a positive integer >= 1\n");
@@ -2049,6 +2069,18 @@ int Main(int argc, char **argv) {
     // A header is for a C host, which supplies its own main and starts the
     // program through goose_init (and may end it through goose_exit).
     auto library = !headername.empty() || shared;
+    if (memprofile >= 0) {
+        const char *macro = memprofile == 1 ? "GS_STACK_WATERMARK_JSON=1" : "GS_STACK_WATERMARK=1";
+        char mname[32];
+        snprintf(mname, sizeof mname, "%s", memprofile == 1 ? "GS_STACK_WATERMARK_JSON"
+                                                            : "GS_STACK_WATERMARK");
+        bool present = false;
+        for (auto &d : cdefines) {
+            auto eq = d.find('=');
+            if (d.substr(0, eq) == mname) present = true;
+        }
+        if (!present) cdefines.push_back(macro);
+    }
     if (multitest && (tokens || !dumpfile.empty() || !progargs.empty() ||
                       (!outname.empty() && outname.find('%') == string::npos) ||
                       (jit && !nocgen && !parseonly && !dump))) {
@@ -2304,7 +2336,7 @@ int Main(int argc, char **argv) {
                 fputs(ClaimsSince(report, earlier, optlevel).Text().c_str(), claims ? stderr : claimsout);
         }
         if (stacks) cg.StackReport(msgs, stackcfg);
-        if (memoryreport) cg.MemoryReport(msgs, stackcfg, maxconworkers);
+        if (memoryreport) cg.MemoryReport(msgs, stackcfg, maxconworkers, memoryreportverbose);
         if (memoryjson) {
             string s;
             cg.MemoryJson(s, stackcfg, maxconworkers);
@@ -2339,6 +2371,10 @@ int Main(int argc, char **argv) {
                 auto eq = d.find('=');
                 Append(out, "#define ", eq == string::npos ? d : d.substr(0, eq), " ",
                        eq == string::npos ? string("1") : d.substr(eq + 1), "\n");
+            }
+            if (stackwm) {
+                Append(out, "#ifndef GS_WM_NO_EXIT_REPORT\n#define GS_WM_NO_EXIT_REPORT 0\n"
+                            "#endif\n#define GS_WM_BUILD_ID \"", cg.buildid, "\"\n");
             }
             if (cg.splitbuild)
                 Append(out, "#ifdef GS_SPLIT_OWNER\n#define GS_PROGRAM_SHARED\n"

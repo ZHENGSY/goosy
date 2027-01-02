@@ -54,6 +54,9 @@ using memreport_detail::Overall;
 using memreport_detail::AddChecked;
 using memreport_detail::MakeSummary;
 using memreport_detail::TotalOf;
+using memreport_detail::AddContributor;
+using memreport_detail::MergeSlotInfo;
+using SlotContributor = CodeGen::SlotContributor;
 
 static StackSlotInfo BoundedSlot(int64_t b) {
     StackSlotInfo s;
@@ -206,6 +209,81 @@ int main() {
         auto tM = TotalOf(mUnk, { &w1k }, 1, 16);
         assert(tM.cls == MemClass::Unknown && tM.bound == 0);
         assert(HasReason(tM.reasons, "spawn packet bytes temporary"));
+    }
+
+    // Contributors: identical (function, line, class, bound, reason) entries
+    // collapse, distinct lines stay separate, and the list is capped at 32
+    // with the truncation flag set instead of growing without bound.
+    {
+        StackSlotInfo s = BoundedSlot(1024);
+        SlotContributor c;
+        c.fn = "pkg.f";
+        c.line = 7;
+        c.cls = MemClass::Bounded;
+        c.bound = 1024;
+        AddContributor(s, c);
+        AddContributor(s, c);
+        assert(s.contributors.size() == 1 && !s.contributorsTruncated);
+        c.line = 8;
+        AddContributor(s, c);
+        assert(s.contributors.size() == 2 && s.contributors[0].line == 7 &&
+               s.contributors[1].line == 8);
+        // Same function and line but a different bound is a distinct contributor.
+        c.bound = 2048;
+        AddContributor(s, c);
+        assert(s.contributors.size() == 3);
+        for (int i = 0; i < 40; i++) {
+            c.line = 100 + i;
+            c.bound = 1024;
+            AddContributor(s, c);
+        }
+        assert(s.contributors.size() == 32 && s.contributorsTruncated);
+        assert(s.contributors.back().line == 100 + 28);
+    }
+
+    // MergeSlotInfo unions contributors, keeps the first non-empty kind/owner,
+    // keeps the maximum bounded bound, and accumulates non-bounded reasons.
+    {
+        StackSlotInfo a = BoundedSlot(1024);
+        a.kind = "indexed";
+        a.owner = "main";
+        SlotContributor ca;
+        ca.fn = "a"; ca.line = 1; ca.cls = MemClass::Bounded; ca.bound = 1024;
+        a.contributors.push_back(ca);
+        StackSlotInfo b = BoundedSlot(2048);
+        b.kind = "other";
+        b.owner = "other";
+        SlotContributor cb;
+        cb.fn = "b"; cb.line = 2; cb.cls = MemClass::Bounded; cb.bound = 2048;
+        b.contributors.push_back(cb);
+        bool seen = true;
+        MergeSlotInfo(a, b, seen);
+        assert(a.cls == MemClass::Bounded && a.bound == 2048);
+        assert(a.kind == "indexed" && a.owner == "main");
+        assert(a.contributors.size() == 2 && a.contributors[1].fn == "b");
+
+        StackSlotInfo c = UnbSlot(MemClass::Unknown, "runtime capacity cap");
+        SlotContributor cc;
+        cc.fn = "c"; cc.line = 9; cc.cls = MemClass::Unknown; cc.reason = "runtime capacity cap";
+        c.contributors.push_back(cc);
+        StackSlotInfo d = BoundedSlot(4096);
+        SlotContributor cd;
+        cd.fn = "d"; cd.line = 10; cd.cls = MemClass::Bounded; cd.bound = 4096;
+        d.contributors.push_back(cd);
+        bool seen2 = true;
+        MergeSlotInfo(c, d, seen2);
+        assert(c.cls == MemClass::Unknown && c.bound == 0);
+        assert(c.kind.empty() && c.owner.empty());
+        assert(c.contributors.size() == 2 && c.contributors[1].fn == "d");
+        assert(c.contributors[1].bound == 4096);
+        // Merging into an empty kind/owner takes the incoming non-empty value.
+        StackSlotInfo e = BoundedSlot(64);
+        StackSlotInfo f = BoundedSlot(64);
+        f.kind = "indexed";
+        f.owner = "worker";
+        bool seen3 = true;
+        MergeSlotInfo(e, f, seen3);
+        assert(e.kind == "indexed" && e.owner == "worker");
     }
 
     std::printf("compiler memreport ok\n");

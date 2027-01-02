@@ -141,6 +141,25 @@ run as part of the test suite.
 | [65_goosy_thread_capability](65_goosy_thread_capability.goose) | `thread_fn` capability requirements checked at `thread_spawn` against the spawning function's authority (native build; JIT skips threads). |
 | [66_goosy_refinement_trust_boundary](66_goosy_refinement_trust_boundary.goose) | Refinement trust boundary: compile-time constant checks vs accepted runtime/capability values, and explicit runtime validation for untrusted input. |
 | [67_goosy_showcase](67_goosy_showcase.goose) | A complete deployment harness combining capability interfaces, refined contracts, bundles, header/local provide, lexical boundaries, effect-polymorphic and contextual wrappers, `defer`, and `capkit` tracing. |
+| [68_goosy_memory_budget](68_goosy_memory_budget.goose) | Static stack budgets and runtime watermarks on one bounded program: `goosy check --memory-report` proves `main`'s fixed-window stack, `goosy run --mem-profile=json` observes its high-water, and `tools/memreport.py` gates the program against the supplied `68_goosy_memory_budget.budget.json` plan. |
+
+## Memory budgets and observation
+
+Sample 68 pairs a statically bounded program with the tooling workflow:
+
+```sh
+goosy check --memory-report samples/68_goosy_memory_budget.goose
+goosy run --mem-profile=json samples/68_goosy_memory_budget.goose
+python3 tools/memreport.py run --goosy build/goosy \
+    --src samples/68_goosy_memory_budget.goose \
+    --budget samples/68_goosy_memory_budget.budget.json
+```
+
+The program intentionally prints nothing: `print` uses a growable formatting
+buffer, which would make its report `unbounded`; its computed sum is checked
+with `assert` instead. See [`docs/goosy-memory-report-schema.md`](../docs/goosy-memory-report-schema.md)
+for the static report / watermark schemas and [`docs/memreport-tool.md`](../docs/memreport-tool.md)
+for the budget gate (`static`, `run`, `check`, exit codes).
 
 ## Blood 0.0.27 example adaptations
 
