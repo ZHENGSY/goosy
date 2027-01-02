@@ -1,0 +1,3 @@
+goose stack watermark: main: M_now
+M_peak
+goose stack watermark: main: stack 0: high-water
