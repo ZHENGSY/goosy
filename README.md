@@ -290,6 +290,9 @@ than a runtime-handler equivalence.
   design targets of Goose/Goosy, with the memory-model reality behind them.
 - `docs/goosy-memory-bounds-assessment.md` — assessment of opt-in memory bound
   reporting, runtime watermarks, and bounded mode (Proposed, not committed).
+- `docs/goosy-feature-candidates.md` — what is worth adding next under the
+  current memory model and feature-restraint rules (library/tooling first,
+  admission-gated language candidates).
 - `docs/goosy-m2-design.md` — M2 research, soundness boundary, shipped
   refinement improvements, and deferred items.
 - `docs/goosy-beyond-goose.md` — what Goosy can enforce or express that

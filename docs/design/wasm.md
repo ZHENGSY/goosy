@@ -205,3 +205,149 @@ In order of risk, not size:
    moves a stack on every growth, so the test suite exposes every stale
    decoded pointer, and use the benchmark suite to measure the cost. Only
    then bring in a Wasm toolchain.
+
+## Technical reference (2027-01-02 study)
+
+This appendix records a later feasibility and prior-art study so future work
+does not re-derive it. It is reference material, not a new commitment. The
+original cost figures above remain estimates, not measurements.
+
+### Current Goosy state
+
+- Goosy has **no WebAssembly target and no HTML/JS scaffold generator**.
+  `src/main.cpp` exposes C compilers (`msvc`, `clang-cl`, `clang`, `gcc`,
+  `ftlc`, `cc`), C emission, JIT, and native builds only. WebAssembly appears
+  in docs, not in compiler/runtime code or a `goosy build --target web` path.
+- A trivial `goosy -o hello.c` emits about 132 KB of C; `--emit-runtime`
+  emits about 303 KB of `runtime.c` (source sizes, not binary sizes). Plain
+  `clang --target=wasm32-unknown-unknown` fails without a WASI/Emscripten
+  sysroot, so the C route needs a target sysroot and runtime/OS port, not
+  only a target flag.
+- This matches [`goosy-design-boundaries.md`](../goosy-design-boundaries.md):
+  browser/WASM/edge deployment under tight caps is not a current design
+  target; optional backends remain P3 behind a stable Core IR/lowering
+  boundary in [`goosy-compiler-tech-selection.md`](../goosy-compiler-tech-selection.md).
+
+### Why MoonBit outputs small WebAssembly
+
+Status caveat: as of 2027-01-02 MoonBit's official state was the **1.0 RC**
+(2026-11-26); full 1.0 was targeted for 2027-02-18. Re-check release notes
+after that date before treating details as final.
+
+Verified factors from official material:
+
+- **Whole-program link and dead-code elimination.** Per-package compilation
+  goes AST -> typed AST -> Core IR; the linker links package Core IRs,
+  inlines/DCEs, monomorphizes generics, and lowers to a lower-level IR before
+  backend emission.
+- **Self-contained target backends.** The official LLVM-backend description
+  says the WASM, JS, and C backends lower/emit directly from that lower IR;
+  LLVM is a separate backend path (converting to LLVM IR, optimizing, and
+  linking with a prebuilt runtime), not the reason WASM is small.
+- **Tiny runtime and host integration.** `wasm` (linear memory) uses
+  compiler-generated reference counting (Perceus) and a small runtime;
+  `wasm-gc` delegates object/array storage to the host GC and can use
+  `wasm:js-string` string builtins and host imports (`console.log`). Most
+  core packages are not linked unless used; only the prelude is implicit.
+- **Explicit target/strip configuration.** `wasm`, `wasm-gc`, `js`, `native`,
+  and `llvm` are separate targets; `moon build` supports stripping. JS glue
+  is often a handwritten or template `index.html`/`main.mjs`; `moon build`
+  does not universally generate a full app scaffold.
+- **Size figures are workload-specific.** Published examples include a 253 B
+  Fibonacci wasm (2023), a 182 B wasm-gc snippet using JS-string builtins
+  (117 B after `wasm-opt -Oz`, 2024), and 27 KB vs 100 KB Rust for a
+  component-model HTTP hello (2024). Debug/backtrace metadata and constant
+  tables can inflate programs (a 2026 issue measured ~6.3 KB vs ~13.3 KB for
+  equivalent constant tables); wasm32 is capped at 4 GB and no wasm64 target
+  exists. Do not treat the byte examples as universal guarantees.
+
+Useful ideas for Goosy: whole-program DCE/monomorphization discipline, small
+self-contained target emitters, separating host imports from core semantics,
+explicit target/strip configuration, and a simple JS loader/template contract.
+
+Do **not** copy for the core: Wasm-GC/host GC, Perceus/refcounting (Goosy has
+no heap/RC), JS-string as Goosy's core string representation (would change
+linear-memory layout and C FFI), a large stdlib/async runtime, or
+wasm-gc branding.
+
+Sources: https://www.moonbitlang.com/blog/moonbit-1-0-rc ;
+https://www.moonbitlang.com/blog/llvm-backend ;
+https://www.moonbitlang.com/blog/moonbit-multiple-targets ;
+https://www.moonbitlang.com/blog/first-announce ;
+https://www.moonbitlang.com/blog/js-string-builtins ;
+https://docs.moonbitlang.com/en/latest/toolchain/moon/commands.html ;
+https://docs.moonbitlang.com/en/latest/toolchain/moon/package.html ;
+https://github.com/moonbitlang/moonbit-docs/issues/1404 .
+
+### How Blood does it
+
+There are two unrelated projects named Blood; do not conflate them.
+
+- **`anomalyco/blood`** (the compiler Goosy's local Blood 0.0.27 comparison
+  runs use): a self-hosted compiler that targets both native and WebAssembly
+  (`wasm32-unknown-unknown`, `wasm32-wasip1`; aliases `wasm32`/`wasi`). Its
+  pipeline lowers through its own IRs to **LLVM IR**, then builds with
+  Clang/LLVM and links with `wasm-ld` (`--lto-O3`/`-Oz` supported). It uses a
+  **freestanding WASM runtime**, SIMD128, one thread currently, no Wasm EH,
+  and a compile-time ownership model with **no GC**. LLVM supplies
+  optimization, target lowering, SIMD/LTO/size flags, and object emission;
+  Blood supplies ownership checking, IR, ABI/runtime rules, and the small
+  freestanding runtime. Its 2026-12 benchmark of six real workloads reports
+  140–228 KB raw (52–70 KB gzip) for Blood vs 175–255 KB raw for Rust-like
+  baselines (~25–27% smaller gzip) — real workloads, not MoonBit-style
+  hundreds-of-bytes demos.
+  Sources: https://github.com/anomalyco/blood ;
+  https://github.com/anomalyco/blood/blob/dev/docs/targets.md ;
+  https://github.com/anomalyco/blood/blob/dev/compiler/llvm/AGENTS.md ;
+  https://github.com/anomalyco/blood/blob/dev/docs/guide/ffi.md ;
+  https://github.com/anomalyco/blood/blob/dev/bench/wasm/README.md .
+- **`jkindrix/blood`**: the older research compiler (generational references,
+  linear/affine types, effects, multiple dispatch). It lowers MIR to **LLVM 18
+  IR via `inkwell`** for native code; no WASM target or WebAssembly files were
+  found. It is native-only in its current docs/tree.
+  Sources: https://github.com/jkindrix/blood ;
+  https://github.com/jkindrix/blood/blob/main/docs/internal/COMPILER_ARCHITECTURE.md .
+
+The main lesson for Goosy is that LLVM does not fix Goosy's WASM problem by
+itself: Blood can use LLVM because its runtime/ownership model maps to
+freestanding linear memory. Goosy's data-stack reservation/guard-page model
+still needs the growth-check or relocation work above.
+
+### Can Goosy generate small WASM itself?
+
+Yes in principle, but not by a target flag alone and not soon at MoonBit's
+demo sizes:
+
+- **C -> Clang/LLVM -> wasm32 (WASI/Emscripten)** is the shortest realistic
+  path. Reuse the C backend and LLVM's optimizer/`-Oz`/LTO/`--gc-sections`;
+  add growth checks/fixed partitions, port `runtime_os.h`, provide a minimal
+  host-import/JS loader (and refresh typed-array views after
+  `memory.grow`), and restrict an initial profile (no threads or sequential
+  `par for`, minimal OS/stdio, optional SIMD128). Expect kilobyte-to-tens-of-
+  kilobytes sizes for nontrivial programs; a tiny runtime/host-import hello
+  could be smaller, but Goosy's string/print/data-stack semantics make
+  hundreds-of-bytes output unlikely without aggressive host integration.
+- **Direct WASM backend from Core IR** could later produce smaller and more
+  controlled modules (whole-program DCE, no C compiler dependency, tiny
+  runtime, custom host imports), and WASM is simpler to emit than a native
+  machine backend. But it depends on the Core IR execution hub, reduced
+  growth-check/relocation work, and a new backend/JS glue contract; current
+  roadmap defers self-built backends to P3.
+- **Subset/interpreter-in-JS prototypes** are fine for a playground, but must
+  not be advertised as full Goosy WASM semantics.
+
+### Suggested staged checkpoints (if pursued)
+
+- **M-WASM-0 (native prerequisite):** growth checks as an opt-in native
+  configuration + fixed-partition configuration; run the existing test suite.
+- **M-WASM-1 (experimental C-to-wasm proof):** port minimal runtime/OS to
+  WASI or explicit host imports; build generated C with Clang/LLVM; support a
+  documented program profile; ship a simple `index.html` + loader template;
+  record measured sizes for defined workloads and unsupported features.
+- **Later:** relocation/handle mode, threads with shared-memory/COOP-COEP or
+  worker design, richer stdlib/OS, wasm64/WASI server exploration, and only
+  then consider a direct Core-IR-to-WASM backend.
+
+Do not copy Wasm-GC/GC/refcounting, JS-string core representation, large
+runtime/stdlib, or unverified hundred-byte-size expectations into Goosy;
+these conflict with the no-heap data-stack model and C baseline.

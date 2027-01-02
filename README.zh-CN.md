@@ -153,6 +153,8 @@ Goosy 刻意**没有**实现的部分：
   （设计目标边界），以及其背后的内存模型现实。
 - `docs/goosy-memory-bounds-assessment.md` — 可选择开启的内存上界报告、
   运行时水位分析与有界模式的评估（Proposed，未承诺实现）。
+- `docs/goosy-feature-candidates.md` — 当前内存模型与语言克制下的待实现
+  候选评估（库/工具优先，语言特性需过接纳门槛）。
 - `docs/goosy-m2-design.md` — M2 研究、可靠性边界、已交付的细化改进与推迟项。
 - `docs/goosy-beyond-goose.md` — Goosy 能做到或强制约束而 Goose 不能的内容，含并排示例与限制。
 - `docs/blog-scala-blood-goosy.md` — 关于 Goosy 能力与细化背后 Scala/Blood 思想的技术博客，以及刻意舍弃的部分。

@@ -22,6 +22,8 @@ Design boundaries (what Goose/Goosy are not designed for):
 [goosy-design-boundaries-zh.md](goosy-design-boundaries-zh.md) (Chinese).
 Memory bound analysis and OOM handling assessment:
 [goosy-memory-bounds-assessment.md](goosy-memory-bounds-assessment.md).
+Feature and library candidate assessment:
+[goosy-feature-candidates.md](goosy-feature-candidates.md).
 
 Practical comparison: [What Goosy can do that Goose cannot](goosy-beyond-goose.md)
 and its companion blogs [Goosy: What You Gain on Top of Goose's Zero-Runtime-Cost Model](blog-goosy-beyond-goose-en.md)

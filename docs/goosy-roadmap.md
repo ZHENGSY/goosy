@@ -386,6 +386,17 @@ capability handles, safety comes from function-type checking and static
 resolution; compiler analyses derive diagnostics from existing call data when
 a concrete diagnostic need appears.
 
+### Feature and library candidate assessment
+
+[`goosy-feature-candidates.md`](goosy-feature-candidates.md) evaluates what is
+worth adding under the current memory model and feature-restraint rules. Its
+current recommendation is to prioritize library/tooling realizations
+(memory report/profiling, production capability wrappers, bounded containers,
+validation boundary helpers, audit tooling) and keep new language features
+admission-gated (nested/struct pattern sugar only with repeated evidence;
+visibility upstream-aligned; row variables/handlers/runtime traps remain
+frozen/non-goal).
+
 ### Memory bounds and resource predictability (Proposed)
 
 Assessment note: [`goosy-memory-bounds-assessment.md`](goosy-memory-bounds-assessment.md).
