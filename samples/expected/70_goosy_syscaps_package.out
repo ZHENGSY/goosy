@@ -1,0 +1,12 @@
+live stdio
+live true false false true
+mock elapsed 5 file true true env true true test
+stdio true false mock out events 8
+Clock::now MockClock
+Clock::delay_ms MockClock
+Clock::monotonic MockClock
+Fs::write MockFs
+Env::set MockEnv
+Env::get MockEnv
+Stdio::write MockStdio
+Stdio::readln MockStdio

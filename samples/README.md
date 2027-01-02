@@ -142,6 +142,9 @@ run as part of the test suite.
 | [66_goosy_refinement_trust_boundary](66_goosy_refinement_trust_boundary.goose) | Refinement trust boundary: compile-time constant checks vs accepted runtime/capability values, and explicit runtime validation for untrusted input. |
 | [67_goosy_showcase](67_goosy_showcase.goose) | A complete deployment harness combining capability interfaces, refined contracts, bundles, header/local provide, lexical boundaries, effect-polymorphic and contextual wrappers, `defer`, and `capkit` tracing. |
 | [68_goosy_memory_budget](68_goosy_memory_budget.goose) | Static stack budgets and runtime watermarks on one bounded program: `goosy check --memory-report` proves `main`'s fixed-window stack, `goosy run --mem-profile=json` observes its high-water, and `tools/memreport.py` gates the program against the supplied `68_goosy_memory_budget.budget.json` plan. |
+| [69_goosy_bounded_package](69_goosy_bounded_package.goose) | `packages/bounded`: fixed-capacity ring queue, bounded map/set, generic checked append/truncation and bounded byte text/format helpers built on inline limited arrays, with explicit overflow behavior and no heap/fallback. |
+| [70_goosy_syscaps_package](70_goosy_syscaps_package.goose) | `packages/syscaps`: capability interfaces for `Clock`/`Fs`/`Env`/`Stdio` with `std/os` default implementations and `capkit`-backed mocks wired through static `provide`. |
+| [71_goosy_validate_package](71_goosy_validate_package.goose) | `packages/validate`: runtime predicates and trusted conversions/parsers for refined scalar aliases (`Port`, `Percent`, `Positive`), documenting the refinement trust boundary without runtime traps. |
 
 ## Memory budgets and observation
 

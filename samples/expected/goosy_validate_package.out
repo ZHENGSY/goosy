@@ -1,0 +1,6 @@
+port 443 true -> 443
+bad port 0 false|0 false|0 false
+untrusted 8080 true|0 false
+percent 100 true|0 false
+positive 42 true|0 false|0 false
+predicates true true false true false false

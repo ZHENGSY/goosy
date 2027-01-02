@@ -265,6 +265,244 @@ def main(argv: list[str] | None = None) -> int:
                     "--runs", "0")
         ck.expect_fail_contains("usage_bad_runs", p, 3, "usage error")
 
+        # 13) M5.4: native .su/.ci hand-checked chain, origins and budget.
+        su = ck.path("native_hand.su")
+        su.write_text(
+            "app.c:4:1:main\t16\tstatic\n"
+            "app.c:2:1:branch_a\t32\tstatic\n"
+            "app.c:3:1:branch_b\t48\tstatic\n"
+            "app.c:1:1:leaf\t64\tstatic\n",
+            encoding="utf-8",
+        )
+        ci = ck.path("native_hand.ci")
+        ci.write_text(json.dumps({
+            "formatversion": 1,
+            "function": [
+                {"name": "leaf", "callees": []},
+                {"name": "branch_a", "callees": [{"name": "leaf"}]},
+                {"name": "branch_b", "callees": [{"name": "leaf"}]},
+                {"name": "main", "callees": [{"name": "branch_a"}, {"name": "branch_b"}]},
+            ],
+        }), encoding="utf-8")
+        native_budget = ck.budget("native_hand_budget.json", {
+            "version": 1,
+            "limits": {"nativeStackBytes": 256, "allowUnknown": True, "allowUnbounded": True},
+            "native": {
+                "isrNestedBytes": {"value": 0, "origin": "measured"},
+                "romUnresolvedBytes": {"value": 0, "origin": "assumed"},
+                "safetyMarginBytes": {"value": 16, "origin": "derived"},
+            },
+        })
+        nout = ck.path("native_hand_report.json")
+        p = ck.tool("native", "--su", str(su), "--ci", str(ci),
+                    "--budget", str(native_budget), "--out", str(nout))
+        ck.expect("native_hand_chain", p, 0)
+        nrep = ck.load(nout)
+        chain = nrep["native"]["callChain"]
+        if chain["classification"] != "bounded" or chain["maxCallChainBytes"] != 128 or \
+                chain["maxCallChain"] != ["main", "branch_b", "leaf"]:
+            raise AssertionError(f"native hand call chain wrong: {chain}")
+        if nrep["static"] is not None or nrep["summary"]["dataStack"]["provenBoundBytes"] is not None:
+            raise AssertionError("native report must keep native estimate separate from data stack")
+        c = ck.check_item(nrep, "limits.nativeStackBytes")
+        if c["status"] != "pass" or c["nativeEstimateBytes"] != 144 or \
+                c["terms"]["maxCallChainBytes"]["value"] != 128 or \
+                c["origins"] != {
+                    "maxCallChainBytes": "derived",
+                    "isrNestedBytes": "measured",
+                    "romUnresolvedBytes": "assumed",
+                    "safetyMarginBytes": "derived",
+                }:
+            raise AssertionError(f"native budget check/origins wrong: {c}")
+        nsum = nrep["summary"]["native"]
+        if nsum["classification"] != "bounded" or nsum["estimateBytes"] != 144 or \
+                nsum["terms"]["safetyMarginBytes"]["origin"] != "derived":
+            raise AssertionError(f"native summary wrong: {nsum}")
+
+        # offline check of the saved native report, and tighter native budget failure.
+        p = ck.tool("check", "--report", str(nout), "--budget", str(native_budget))
+        ck.expect("native_check_offline", p, 0)
+        tight_native = ck.budget("native_tight.json", {
+            "version": 1,
+            "limits": {"nativeStackBytes": 100, "allowUnknown": True, "allowUnbounded": True},
+            "native": {
+                "isrNestedBytes": {"value": 0, "origin": "measured"},
+                "romUnresolvedBytes": {"value": 0, "origin": "assumed"},
+                "safetyMarginBytes": {"value": 16, "origin": "derived"},
+            },
+        })
+        p = ck.tool("check", "--report", str(nout), "--budget", str(tight_native))
+        ck.expect("native_tight_budget", p, 1)
+        trep = json.loads(p.stdout)
+        if ck.check_item(trep, "limits.nativeStackBytes")["status"] != "fail":
+            raise AssertionError("tight native budget should fail")
+
+        # 14) M5.4: missing native budget term origin is reported honestly.
+        missing_budget = ck.budget("native_missing.json", {
+            "version": 1,
+            "limits": {"nativeStackBytes": 256, "allowUnknown": True, "allowUnbounded": True},
+            "native": {
+                "isrNestedBytes": {"value": 0, "origin": "measured"},
+                "safetyMarginBytes": {"value": 16, "origin": "derived"},
+            },
+        })
+        p = ck.tool("native", "--su", str(su), "--ci", str(ci), "--budget", str(missing_budget))
+        ck.expect("native_missing_term_origin", p, 1)
+        mrep = json.loads(p.stdout)
+        c = ck.check_item(mrep, "limits.nativeStackBytes")
+        if c["classification"] != "unknown" or \
+                c["terms"]["romUnresolvedBytes"] != {"value": None, "origin": "unset"} or \
+                "missing budget native.romUnresolvedBytes" not in (c.get("detail") or ""):
+            raise AssertionError(f"missing native term handling wrong: {c}")
+
+        # 15) M5.4: VLA/alloca (dynamic,bounded) is unknown with reason.
+        su_dyn = ck.path("native_dyn.su")
+        su_dyn.write_text(
+            "app.c:1:1:main\t16\tstatic\n"
+            "app.c:2:1:vla\t48\tdynamic,bounded\n",
+            encoding="utf-8",
+        )
+        ci_dyn = ck.path("native_dyn.ci")
+        ci_dyn.write_text("main -> vla\n", encoding="utf-8")
+        p = ck.tool("native", "--su", str(su_dyn), "--ci", str(ci_dyn),
+                    "--budget", str(native_budget))
+        ck.expect("native_vla_unknown", p, 1)
+        drep = json.loads(p.stdout)
+        if drep["native"]["callChain"]["classification"] != "unknown" or \
+                not any("dynamic" in r and "VLA/alloca" in r for r in drep["native"]["callChain"]["reasons"]):
+            raise AssertionError("VLA reason missing from callChain")
+        vla = next(f for f in drep["native"]["functions"] if f["function"] == "vla")
+        if vla["classification"] != "unknown" or not vla["boundedDynamic"] or \
+                "VLA/alloca" not in (vla["reason"] or ""):
+            raise AssertionError(f"VLA function classification wrong: {vla}")
+        if ck.check_item(drep, "limits.nativeStackBytes")["status"] != "fail":
+            raise AssertionError("unknown native estimate must fail nativeStackBytes")
+
+        # 16) M5.4: recursion and indirect calls are unknown with reasons.
+        su_rec = ck.path("native_rec.su")
+        su_rec.write_text(
+            "app.c:1:1:a\t32\tstatic\n"
+            "app.c:2:1:b\t48\tstatic\n"
+            "app.c:3:1:keep\t16\tstatic\n",
+            encoding="utf-8",
+        )
+        ci_rec = ck.path("native_rec.ci")
+        ci_rec.write_text("a -> b\nb -> a\nkeep -> ?\n", encoding="utf-8")
+        p = ck.tool("native", "--su", str(su_rec), "--ci", str(ci_rec),
+                    "--budget", str(native_budget))
+        ck.expect("native_recursion_indirect_unknown", p, 1)
+        rrep = json.loads(p.stdout)
+        funcs = {f["function"]: f for f in rrep["native"]["functions"]}
+        if "recursion cycle" not in (funcs["a"]["reason"] or "") or \
+                "recursion cycle" not in (funcs["b"]["reason"] or ""):
+            raise AssertionError(f"recursion reason wrong: {funcs['a']} {funcs['b']}")
+        if "indirect call" not in (funcs["keep"]["reason"] or ""):
+            raise AssertionError(f"indirect call reason wrong: {funcs['keep']}")
+        if rrep["native"]["callChain"]["classification"] != "unknown":
+            raise AssertionError("recursive/indirect call chain must be unknown")
+
+        # 17) M5.4: .su without callgraph is honestly unknown.
+        p = ck.tool("native", "--su", str(su), "--budget", str(native_budget))
+        ck.expect("native_no_callgraph_unknown", p, 1)
+        ncrep = json.loads(p.stdout)
+        if not any("no callgraph" in r for r in ncrep["native"]["callChain"]["reasons"]):
+            raise AssertionError("missing-callgraph reason not reported")
+
+        # 18) M5.5: assigned capacity < proven bound is rejected by default and
+        #     never reported as the proven bound.
+        b_assigned_bad = ck.budget("assigned_bad.json", {
+            "version": 1,
+            "limits": {"dataStackBytes": 65536, "allowUnknown": True, "allowUnbounded": True},
+            "slots": {"main": {"maxBytes": 65536, "assignedCapacityBytes": 4096}},
+        })
+        p = ck.tool("static", "--goosy", goosy, "--src", bounded,
+                    "--budget", str(b_assigned_bad))
+        ck.expect("assigned_less_than_proven_rejected", p, 1)
+        arep = json.loads(p.stdout)
+        c = ck.check_item(arep, "slots.main.assignedCapacityBytes")
+        if c["status"] != "fail" or c["risk"] != "truncated-capacity" or \
+                c["provenBoundBytes"] != 8192 or c["assignedCapacityBytes"] != 4096 or \
+                c["override"] is not False or "truncated-capacity" not in (c.get("detail") or ""):
+            raise AssertionError(f"truncated-capacity check wrong: {c}")
+        mc = ck.check_item(arep, "slots.main.maxBytes")
+        if mc["status"] != "pass" or mc["provenBoundBytes"] != 8192 or \
+                mc["assignedCapacityBytes"] != 4096:
+            raise AssertionError(f"maxBytes check conflated assigned/proven: {mc}")
+        asum = arep["summary"]["slots"]["main"]
+        if asum["provenBoundBytes"] != 8192 or asum["assignedCapacityBytes"] != 4096:
+            raise AssertionError(f"summary slots wrong: {asum}")
+        if "provenBoundBytes" not in arep["summary"]["semantics"] or \
+                "assignedCapacityBytes" not in arep["summary"]["semantics"]:
+            raise AssertionError("summary semantics missing")
+
+        # 19) M5.5: explicit opt-in override with reason accepts the risk and
+        #     records it; missing/invalid override fields are validation errors.
+        reason_text = "host region is 4 KiB; strict bounded check aborts on overflow"
+        b_assigned_ok = ck.budget("assigned_override.json", {
+            "version": 1,
+            "limits": {"dataStackBytes": 65536, "allowUnknown": True, "allowUnbounded": True},
+            "slots": {"main": {
+                "maxBytes": 65536,
+                "assignedCapacityBytes": 4096,
+                "allowTruncatedCapacity": True,
+                "truncatedCapacityReason": reason_text,
+            }},
+        })
+        p = ck.tool("static", "--goosy", goosy, "--src", bounded,
+                    "--budget", str(b_assigned_ok))
+        ck.expect("assigned_truncated_override", p, 0)
+        orep = json.loads(p.stdout)
+        c = ck.check_item(orep, "slots.main.assignedCapacityBytes")
+        if c["status"] != "pass" or c["risk"] != "truncated-capacity" or \
+                c["override"] is not True or c["overrideReason"] != reason_text or \
+                "opt-in override" not in (c.get("detail") or ""):
+            raise AssertionError(f"override check wrong: {c}")
+        for name, spec in (
+            ("override_no_reason", {
+                "maxBytes": 65536, "assignedCapacityBytes": 4096,
+                "allowTruncatedCapacity": True,
+            }),
+            ("reason_no_override", {
+                "maxBytes": 65536, "assignedCapacityBytes": 4096,
+                "truncatedCapacityReason": "because",
+            }),
+            ("override_no_assigned", {
+                "maxBytes": 65536, "allowTruncatedCapacity": True,
+                "truncatedCapacityReason": "because",
+            }),
+        ):
+            bp = ck.budget(name + ".json", {"version": 1, "slots": {"main": spec}})
+            p = ck.tool("static", "--goosy", goosy, "--src", bounded, "--budget", str(bp))
+            ck.expect_fail_contains("budget_" + name, p, 2, "memreport: error")
+
+        # 20) M5.5: run report distinguishes proven / assigned / observed fields.
+        b_distinct = ck.budget("distinct.json", {
+            "version": 1,
+            "limits": {"dataStackBytes": 65536, "allowUnknown": True, "allowUnbounded": True},
+            "slots": {"main": {"maxBytes": 65536, "assignedCapacityBytes": 16384}},
+        })
+        dout = ck.path("distinct_run.json")
+        p = ck.tool("run", "--goosy", goosy, "--src", bounded,
+                    "--budget", str(b_distinct), "--out", str(dout))
+        ck.expect("run_distinguishes_proven_assigned_observed", p, 0)
+        drep2 = ck.load(dout)
+        ds = drep2["summary"]["slots"]["main"]
+        if ds["provenBoundBytes"] != 8192 or ds["assignedCapacityBytes"] != 16384 or \
+                not isinstance(ds["observedPeakBytes"], int) or \
+                not isinstance(ds["observedHighWaterBytes"], int):
+            raise AssertionError(f"run summary fields wrong: {ds}")
+        mc = ck.check_item(drep2, "slots.main.maxBytes")
+        if mc["provenBoundBytes"] != 8192 or mc["assignedCapacityBytes"] != 16384 or \
+                not isinstance(mc["observedPeakBytes"], int):
+            raise AssertionError(f"run slot check fields wrong: {mc}")
+        dc = ck.check_item(drep2, "limits.dataStackBytes")
+        if dc["provenBoundBytes"] != 8192 or dc["observedPeakBytes"] is None or \
+                dc["observedHighWaterBytes"] is None:
+            raise AssertionError(f"run dataStack check fields wrong: {dc}")
+        ac = ck.check_item(drep2, "slots.main.assignedCapacityBytes")
+        if ac["status"] != "pass" or ac["risk"] is not None:
+            raise AssertionError(f"assigned>=proven check wrong: {ac}")
+
         print("memreport tests ok")
     return 0
 

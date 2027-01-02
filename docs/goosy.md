@@ -651,10 +651,21 @@ research synthesis and M6–M10 plan.
   combining interfaces, refined contracts, bundles, header/local `provide`,
   lexical boundaries, effect-polymorphic and contextual wrappers, `defer`, and
   `capkit` tracing with deterministic mocks.
+- `samples/68_goosy_memory_budget.goose` — static memory report + runtime
+  watermark + `tools/memreport.py` budget-gate workflow sample.
+- `samples/69_goosy_bounded_package.goose` — `packages/bounded` fixed-capacity
+  containers/text helpers with explicit overflow behavior.
+- `samples/70_goosy_syscaps_package.goose` — `packages/syscaps` capability
+  wrappers for `Clock`/`Fs`/`Env`/`Stdio` with defaults and `capkit` mocks.
+- `samples/71_goosy_validate_package.goose` — `packages/validate` runtime
+  validation boundary helpers for refined scalar aliases.
 - `docs/goosy-in-y-minutes-en.md` and `docs/goosy-in-y-minutes-zh.md` — a
   compact bilingual "Lean Goosy in Y minutes" tour.
 - `packages/logic/` and `packages/prob/` — ordinary Goose packages for
   library-level DSL engines.
+- `packages/bounded/`, `packages/syscaps/`, and `packages/validate/` —
+  fixed-capacity containers/text helpers, production capability wrappers for
+  system authorities, and refinement-boundary validation helpers.
 - `docs/goosy-ir-dsl-design.md` and `docs/goosy-variant-patterns-assessment.md`
   — IR/DSL hosting plan and Variant/Pattern Matching assessment.
 - `test/typing/goosy_capability_alias.goose` — capability alias via ordinary

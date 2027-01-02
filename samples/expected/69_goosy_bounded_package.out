@@ -1,0 +1,30 @@
+ring capacity 16
+empty true full false
+full true overflow_push false len 16
+pop 0: 10 true
+pop 1: 11 true
+pop 2: 12 true
+pop 3: 13 true
+pop 4: 14 true
+pop 5: 15 true
+order 16 17 18 19 20 21 22 23 24 25 100 101 102 103 104 105
+drained 16 empty true empty_pop false
+map insert true update true
+map value 11
+map missing true
+map len 16 full true overflow false
+map remove true has1 false len 15
+set added true present true has true
+array append true [1, 2, 3]
+array overflow false [1, 2, 3]
+array trunc kept 1 lost 2 [1, 2, 3, 4]
+array push full false [1, 2, 3, 4]
+text append true 'abc'
+text push true 'abc!' len 4/12
+text overflow false unchanged true
+text trunc appended 8 dropped 2 'abc!01234567'
+format i64 true '-12345'
+format overflow false unchanged '-12345'
+format trunc appended 2 dropped 7 '-1234598'
+format bool true 'true'
+bool overflow false 'true'
