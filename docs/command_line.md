@@ -387,6 +387,7 @@ These options have the same meaning for `goose run`, `goose build`,
 | `-D NAME[=VALUE]` | Define a C macro in the generated program, as `-DNAME[=VALUE]` does too. The define is written into the C itself, so a run and a build see the same source. The value is 1 when none is given. |
 | `--stack-reserve size` | The address space reserved for each data stack, from 64K up to 256T with a `K`, `M`, `G` or `T` suffix. The default is 2G. The address space is committed as it is used, so a large reservation costs nothing until it is used. |
 | `--stacks` | Report how many data stacks the program and each of its workers use, what that adds up to, and the cap it puts on `hardware_threads()`. |
+| `--memory-report` | Report the program's data stacks, their reserved configuration and a bounded/unknown classification with reasons for each stack. A stack is bounded only when every recorded use is a constant-size fixed or statically limited value; `unknown/unbounded` means no finite static bound is proved, not a proof that the program will run out of memory. No code generation or ABI changes. `--memory-json` prints the same report as stable JSON. |
 | `--bce-lines` | Report bounds checks removed and kept by source line, and loop independence or the reason it could not be shown. |
 | `--claims` | Report each function's clauses, checks, possible aborts and unbounded waits, effects and loop independence ([§4](#4-checking-a-program)). `--claims-json` prints it as JSON. |
 | `--claims-since file` | Compare clauses, proofs and possible effects with an earlier `--claims-json` report ([§4](#4-checking-a-program)). |
@@ -410,6 +411,7 @@ The `-D` macros that the runtime reads, which configure a program:
 |---|---|---|
 | `GS_DEBUG` | 0 | 1 is what `--debug` sets: the overflow, range and tag checks. |
 | `GS_STACK_STATS` | 0 | 1 makes each thread program report its data stack use on stderr as it ends. |
+| `GS_STACK_WATERMARK` | 0 | 1 turns on opt-in runtime profiling: generated stack bumps and restores update each region's high-water mark and the simultaneous total `M(t)` across thread programs, reported on stderr as each thread program ends. Off by default: no hooks, state or generated-C change when disabled. It observes only; it enforces no limit and changes no failure behavior. |
 | `GS_ABORT_ON_FAIL` | 0 | 1 makes runtime errors (assertion/bounds failures, panics, and stack overflows) in built programs raise `abort()` rather than exiting with 1, for fuzzers and crash harnesses; explicit `exit()` calls and `goose run` are unaffected. |
 | `GS_STACK_RESERVE` | 2 GB | The address space reserved per data stack, which `--stack-reserve` sets. |
 | `GS_THREAD_STACK` | 8 MB | The native stack each worker thread reserves, where the system's default is less (512 KB on macOS, 1 MB on Windows). |
@@ -422,7 +424,10 @@ The `-D` macros that the runtime reads, which configure a program:
 
 A program that runs out of a data stack ends with a message that names
 `--stack-reserve`. `--stacks` and `-DGS_STACK_STATS=1` show how many stacks
-a program uses, and the [implementation
+a program uses, `--memory-report` or `--memory-json` classifies their static
+bounds (or says they are not statically proved), and
+`-DGS_STACK_WATERMARK=1` reports per-stack runtime high-water marks and the
+simultaneous peak across thread programs. The [implementation
 notes](implementation.md#7-the-runtime) explain how they are reserved.
 
 ## 6. What goose prints

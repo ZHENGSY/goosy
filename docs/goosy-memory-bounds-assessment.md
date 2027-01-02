@@ -2,10 +2,15 @@
 
 **Author:** Simon Zheng
 
-**Status:** Proposed / research; **not committed** and not implemented. This
-note evaluates whether compile-time memory estimation and runtime OOM
-handling should become a future Goosy milestone. It does not change the
-default memory model, code generation, or failure semantics.
+**Status:** Phase 1 (compile-time memory report: `--memory-report` /
+`--memory-json`) and Phase 2 (opt-in runtime watermarks:
+`-DGS_STACK_WATERMARK=1`) are implemented as opt-in tooling; Phase 3
+(enforcement/bounded mode) remains Proposed / research. The default memory
+model, default code generation, ABI, and failure semantics are unchanged.
+The classification is deliberately partial: bounded means a constant-size
+fixed or statically limited value was proved for every recorded stack-slot
+use; growable, runtime-capacity, dynamic and unclassified uses are
+`unknown/unbounded` ("not statically proved").
 
 Related: [`goosy-design-boundaries.md`](goosy-design-boundaries.md) (domain
 boundaries), [`goosy-roadmap.md`](goosy-roadmap.md) (admission rules and
@@ -59,7 +64,7 @@ model. It should answer: how many virtual regions exist, what can commit, what
 drives the peak, which inputs make a bound disappear, and whether a program is
 provably bounded under stated conditions.
 
-### Phase 1 (recommended first): opt-in compile-time memory report
+### Phase 1 (implemented, opt-in): compile-time memory report
 
 Add a compiler report (no codegen/ABI change) that classifies each data stack
 as:
@@ -90,7 +95,7 @@ Total: Unbounded
 No new syntax is required. The report is opt-in tooling and tests can pin its
 classification.
 
-### Phase 2: opt-in runtime watermark/peak observation
+### Phase 2 (implemented, opt-in): runtime watermark/peak observation
 
 Reuse the existing bump pointers to record per-stack high-water marks and the
 simultaneous total `M(t)`/`M_peak` across threads. Some hooks already exist

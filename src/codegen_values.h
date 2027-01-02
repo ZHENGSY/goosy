@@ -524,7 +524,7 @@ inline void CodeGen::FixedLocal(TypeExpr *t, string &name, const string &init, b
         L(CT(t), " ", name, init.empty() ? ";" : cat(" = ", init, ";"));
         return;
     }
-    auto stk = AllocStk(forlocal);
+    auto stk = AllocStk(forlocal, t);
     L(CT(t), " *", name, " = (", CT(t), " *)", Top(stk), ";");
     SaveBase(forlocal, stk, cat("(uint8_t *)", name));
     Bump(stk, cat("sizeof(", CT(t), ")"));
@@ -951,7 +951,7 @@ inline bool CodeGen::StableDest(Node *n) {
 // A fresh statement-scoped stack for a bytes-class temporary, returned in
 // `stk`; the value's base (also the watermark to restore) is the result.
 inline string CodeGen::BytesTemp(string &stk) {
-    stk = AllocStk(false);
+    stk = AllocStk(false, nullptr, "bytes temporary; capacity not statically proved");
     auto base = T();
     L("uint8_t *", base, " = ", Top(stk), ";");
     SaveBase(false, stk, base);
@@ -963,7 +963,7 @@ inline string CodeGen::BytesTemp(string &stk) {
 // `stk`; the elements are built there next.
 inline string CodeGen::RzTemp(TypeExpr *t, string &stk) {
     EmitCoreTypes();
-    stk = AllocStk(false);
+    stk = AllocStk(false, t);
     auto h = T();
     if (IsFrameObj(t)) {
         // Set before the fixed fields are built, as DeclStackLocal does.

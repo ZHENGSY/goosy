@@ -684,7 +684,7 @@ inline void MatchExpr::CgAny(CodeGen &cg, const Dst &d) {
                 else cg.L(cg.CT(vt), " *", bn, " = (", cg.CT(vt), " *)(", payload, ");");
             } else if (cg.IsBytesT(vt)) {
                 // By-value copy of a variable payload onto its own stack.
-                auto stk = cg.AllocStk(true);
+                auto stk = cg.AllocStk(true, vt);
                 cg.L("uint8_t *", bn, " = ", cg.Top(stk), ";");
                 cg.SaveBase(true, stk, bn);
                 cg.vstk[arm.binder] = stk;

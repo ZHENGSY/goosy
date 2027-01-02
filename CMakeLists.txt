@@ -88,6 +88,8 @@ add_executable(goose
     src/runtime/runtime_threads.h
     src/runtime/runtime_ext.h
     src/runtime/runtime_os.h
+    src/runtime/runtime_memstats_api.h
+    src/runtime/runtime_memstats.h
     src/runtime/goose.h
     src/gfx.h
 )
@@ -212,7 +214,7 @@ endforeach()
 # Register the functions declared by the separate-runtime interface. Reading
 # the headers at configure time keeps this table in step with that interface.
 set(jit_symbols "")
-foreach(header runtime.h runtime_ext.h)
+foreach(header runtime.h runtime_ext.h runtime_memstats_api.h)
     set(path "${CMAKE_CURRENT_SOURCE_DIR}/src/runtime/${header}")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${path}")
     file(STRINGS "${path}" declarations REGEX "^GS_API ")

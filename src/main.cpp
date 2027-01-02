@@ -43,6 +43,7 @@
 #include "codegen_builtins.h"
 #include "codegen_render.h"
 #include "codegen_emit.h"
+#include "json.h"
 #include "codegen_stacks.h"
 #include "codegen_merge.h"
 #include "codegen_coro.h"
@@ -688,7 +689,8 @@ void DumpTokens(const string &path) {
 // goose.h, the header native parts compile against (native.h).
 static const char *runtimefiles[] = { "runtime.h", "runtime_impl.h", "runtime_threads.h",
                                       "runtime_ext.h", "runtime_os.h", "goose.h", "jit_c.h",
-                                      "runtime_lanes.h" };
+                                      "runtime_lanes.h", "runtime_memstats_api.h",
+                                      "runtime_memstats.h" };
 
 static string RuntimeSections(std::initializer_list<const char *> names) {
     string s;
@@ -722,8 +724,24 @@ static string LanesFor(const string &code) {
 }
 
 // What a separately built program and its runtime object must agree on: a
-// hash of the runtime's text, which names the runtime's entry point.
+// hash of the runtime's text, which names the runtime's entry point. The
+// opt-in watermark observer is left out of the linkage hash so default
+// generated C stays byte-identical; its cache key includes it separately.
 string RuntimeVersion() {
+    uint64_t h = 14695981039346656037ull;
+    for (auto &rf : runtime_files) {
+        if (string_view(rf.name).compare(0, 16, "runtime_memstats") == 0) continue;
+        for (auto c : string_view(rf.text)) h = (h ^ (uint8_t)c) * 1099511628211ull;
+    }
+    char buf[17];
+    snprintf(buf, sizeof(buf), "%012llx", (unsigned long long)(h >> 16));
+    return buf;
+}
+
+// The runtime object cache key: every embedded runtime file, including the
+// opt-in watermark observer, so an object built before it existed is not
+// reused for a program that enables it.
+string RuntimeObjectVersion() {
     uint64_t h = 14695981039346656037ull;
     for (auto &rf : runtime_files)
         for (auto c : string_view(rf.text)) h = (h ^ (uint8_t)c) * 1099511628211ull;
@@ -744,7 +762,8 @@ string RuntimeObjectSource() {
                "#define GS_SEPARATE_RUNTIME 1\n#define GS_RUNTIME_OBJECT 1\n"
                "#define GS_NEED_THREADS 1\n#define GS_RUNTIME_VERSION ", RuntimeVersion(),
                "\n\n", RuntimeSections({ "runtime.h", "runtime_impl.h", "runtime_threads.h",
-                                          "runtime_ext.h", "runtime_os.h" }));
+                                          "runtime_ext.h", "runtime_os.h" }),
+               RuntimeSections({ "runtime_memstats_api.h", "runtime_memstats.h" }));
 }
 
 // Locates the src/runtime/ directory (only needed by --gen-runtime-header):
@@ -839,6 +858,9 @@ R"(  --stats               Print what the compile did: the declarations parsed,
                         K, M, G or T suffix (default 2G).
   --stacks              Report the data stacks the program and each worker can
                         take, and the cap that puts on hardware_threads().
+  --memory-report       Report the program's data stacks and their statically
+                        derived bounded/unknown classification with reasons.
+  --memory-json         The same as JSON.
   --no-bce              Keep every bounds check.
   --bce-lines           Report bounds checks and loop independence by line.
   --simd level[+]       The instruction set a build's simd for loops and simd
@@ -1254,6 +1276,18 @@ CodeGen::StackConfig StackConfigOf(const vector<string> &cdefines) {
     return cfg;
 }
 
+// Whether a runtime configuration macro is enabled in the -D set.
+bool ConfigOn(const vector<string> &cdefines, const char *name) {
+    uint64_t v = 0;
+    for (auto &d : cdefines) {
+        auto eq = d.find('=');
+        if (d.substr(0, eq) == name)
+            if (ParseConfigValue(eq == string::npos ? string("1") : d.substr(eq + 1), v))
+                return v != 0;
+    }
+    return false;
+}
+
 // The commands, in the order the help lists them.
 static const char *const VERBS[] = { "run", "build", "check", "doc", "fetch", "format", "toolchain",
                                      "version", "lsp", "completion", "help" };
@@ -1667,6 +1701,7 @@ int Main(int argc, char **argv) {
     auto simdmin = 0, simdmax = 2;
     auto noelide = false;
     auto stacks = false;
+    auto memoryreport = false, memoryjson = false;
     auto stats = false;
     auto forcejit = false, standalone = false, shared = false;
     size_t splitn = 1;    // Compile generated C in up to this many parallel units.
@@ -1708,6 +1743,8 @@ int Main(int argc, char **argv) {
         else if (arg == "--dump-file" && i + 1 < argc) dumpfile = argv[++i];
         else if (arg == "--specs") specs = true;
         else if (arg == "--stacks") stacks = true;
+        else if (arg == "--memory-report") memoryreport = true;
+        else if (arg == "--memory-json") memoryjson = true;
         else if (arg == "--stack-reserve" && i + 1 < argc) {
             uint64_t size;
             // A whole page at least, 64 KB being the largest a platform
@@ -2003,8 +2040,12 @@ int Main(int argc, char **argv) {
         fprintf(stderr, "--hir-json and --claims-json write separate JSON reports; run them separately\n");
         return 1;
     }
+    if (memoryjson && (claimsjson || hirjson)) {
+        fprintf(stderr, "--memory-json and --claims-json/--hir-json write separate JSON reports; run them separately\n");
+        return 1;
+    }
     // Reserve stdout for program output or JSON when either is requested.
-    auto msgs = jit || jsondiag || claimsjson || hirjson ? stderr : stdout;
+    auto msgs = jit || jsondiag || claimsjson || hirjson || memoryjson ? stderr : stdout;
     auto claimsout = (jit && !nocgen) || jsondiag ? stderr : stdout;
     // The file being compiled, the C file it goes to, if any, and the
     // --include headers as that C file names them.
@@ -2191,7 +2232,8 @@ int Main(int argc, char **argv) {
         }
         // The C backend decides which fixed values live on data stacks.
         // A check of an outlined loop needs its frame analysis but no C.
-        auto checkonly = nocgen && !stacks && !simdreport && !reports && !bce.ClaimsNoAbort();
+        auto checkonly = nocgen && !stacks && !memoryreport && !memoryjson && !simdreport &&
+                         !reports && !bce.ClaimsNoAbort();
         if (checkonly && !ast.hasoutlinedloops) return 0;
         // Release `goose build`: optimize embedded SPIR-V with spirv-opt when
         // installed (skipped for --debug, -O0, --dry-run, JIT and checks).
@@ -2224,9 +2266,10 @@ int Main(int argc, char **argv) {
         for (auto &rf : runtime_files)
             if (string_view(rf.name) == "runtime_ext.h") runtime_ext_text = rf.text;
         auto stackcfg = StackConfigOf(cdefines);
+        auto stackwm = ConfigOn(cdefines, "GS_STACK_WATERMARK");
         CodeGen cg(ast, runtime_ext_text, norfcheck, library, shared,
                    stackcfg.maxstacks, noelide, debuginfo, splitn > 1, simdreport, checkonly,
-                   reports || bce.ClaimsNoAbort());
+                   reports || bce.ClaimsNoAbort(), stackwm);
         if (checkonly) return 0;
         bce.RefuseAborts(cg.abortsites);
         if (!bce.claimfails.empty()) throw bce.ClaimError();
@@ -2239,6 +2282,12 @@ int Main(int argc, char **argv) {
                 fputs(ClaimsSince(report, earlier, optlevel).Text().c_str(), claims ? stderr : claimsout);
         }
         if (stacks) cg.StackReport(msgs, stackcfg);
+        if (memoryreport) cg.MemoryReport(msgs, stackcfg);
+        if (memoryjson) {
+            string s;
+            cg.MemoryJson(s, stackcfg);
+            fputs(s.c_str(), claimsout);
+        }
         // The packages whose native parts the program needs, which a JIT
         // run takes functions from and a build links: its own, when it has
         // one, and every package an extern fn it calls was declared in,
@@ -2280,11 +2329,13 @@ int Main(int argc, char **argv) {
             // built by a C compiler that takes them (TinyCC does not).
             auto lanes = cg.spmdlowered && !embedded ? LanesFor(cg.result) : string();
             if (separate)
-                Append(out, RuntimeSections({ "runtime.h" }), lanes, cg.head,
-                       RuntimeSections({ "runtime_ext.h" }), incsec, cg.result);
+                Append(out, RuntimeSections({ "runtime.h" }), lanes,
+                       stackwm ? RuntimeSections({ "runtime_memstats_api.h" }) : string(),
+                       cg.head, RuntimeSections({ "runtime_ext.h" }), incsec, cg.result);
             else
                 Append(out, RuntimeSections({ "runtime.h" }), lanes,
                        RuntimeSections({ "runtime_impl.h", "runtime_threads.h" }),
+                       stackwm ? RuntimeSections({ "runtime_memstats.h" }) : string(),
                        cg.head, RuntimeSections({ "runtime_ext.h", "runtime_os.h" }), incsec,
                        cg.result);
             if (embedded)

@@ -1107,6 +1107,7 @@ inline void CodeGen::InitGlobalStack(VarDef *d) {
     auto stk = gstks[d];
     globalregions++;
     L("gs_stack_init(", stk, ");");
+    if (stackwatermark) L("gs_wm_register();");
     if (IsResz(d->type) && IsFrameObj(d->type)) {
         // The tail header is set when the value is constructed.
     } else if (IsResz(d->type)) {
@@ -1119,6 +1120,7 @@ inline void CodeGen::InitGlobalStack(VarDef *d) {
         auto &p = gpools[d];
         globalregions++;
         L("gs_stack_init(", p.second, ");");
+        if (stackwatermark) L("gs_wm_register();");
         L(p.first, ".base = ", Top(p.second), ";");
         L(p.first, ".len = 0;");
     }
@@ -1150,6 +1152,7 @@ inline void CodeGen::EmitProgramInit() {
                  "    if (gs_program_initialized) return;\n"
                  "    gs_rt_init(argc, argv, ", mainstacks, ", ", mainstacks + globalregions,
            ", ", workerregions, ");\n");
+    if (stackwatermark) Append(code, "    gs_wm_register();\n");
     // The shared libraries' functions, before a global's initializer could
     // call one: on the main thread, before any worker exists, so the
     // pointers are written once here and read thereafter without
@@ -1179,7 +1182,9 @@ inline void CodeGen::EmitProgramInit() {
         Append(code, hostexport, "void goose_init(int argc, char **argv) {\n"
                      "    if (gs_program_initialized) return;\n"
                      "    GS_SIMD_REQUIRE();\n    gs_program_init(argc, argv);\n",
-                     MainCall(), "    gs_entry_state = 1;\n}\n\n");
+                     MainCall(),
+                     stackwatermark ? "    gs_wm_report();\n    gs_wm_leave();\n" : "",
+                     "    gs_entry_state = 1;\n}\n\n");
         Append(code, hostexport, "void goose_exit(void) {\n"
                      "    if (!gs_program_initialized) return;\n"
                      "    gs_entry_state = 0;\n"
@@ -1315,7 +1320,9 @@ inline void CodeGen::EmitMain() {
     // a JIT run of this same main does it again, after goose's own main.
     Append(code, "int main(int argc, char **argv) {\n    GS_SIMD_REQUIRE();\n"
                  "    gs_raise_main_stack();\n    gs_program_init(argc, argv);\n",
-           MainCall(), "    gs_rt_stats();\n    return 0;\n}\n");
+           MainCall(), "    gs_rt_stats();\n",
+           stackwatermark ? "    gs_wm_report();\n    gs_wm_leave();\n" : "",
+           "    return 0;\n}\n");
 }
 
 // ------------------------------------------------------------------

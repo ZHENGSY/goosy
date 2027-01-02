@@ -10,6 +10,7 @@ namespace goose {
 // In main.cpp: the runtime's text hash, the runtime object's C, a path's directory and the
 // running compiler's path.
 string RuntimeVersion();
+string RuntimeObjectVersion();
 string RuntimeObjectSource();
 string DirOf(const string &path);
 string ExePath(const char *argv0);
@@ -278,7 +279,7 @@ struct Builder {
 // hash>/<toolchain id>-<config>/goose_runtime.o. "" when it could not be
 // built, after the builder said why.
 inline string RuntimeObject(const Builder &b) {
-    auto dir = cat(GooseHome(), "/build/runtime/", RuntimeVersion(), "/", b.tc.id, "-",
+    auto dir = cat(GooseHome(), "/build/runtime/", RuntimeObjectVersion(), "/", b.tc.id, "-",
                    b.opts.debug ? "debug" : "release");
     auto obj = cat(dir, "/goose_runtime.", b.tc.style == "msvc" ? "obj" : "o");
     if (PathExists(obj) && !b.opts.dryrun) return obj;

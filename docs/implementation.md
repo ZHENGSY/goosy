@@ -216,6 +216,7 @@ their whitespace) and parses both (the same `Ast::Dump` and `DumpDocs`).
 | `-O0`, `-O1`, `-O2` (default) | inlining thresholds (§4); folding and propagation run at every level; base-case inlining, tail-recursion elimination and min/max regrouping need `-O1` or above |
 | `--specs` | print every live specialization's optimized body |
 | `--stacks` | print the data stack count of the main program and of each worker, the number of regions these add up to, the thread cap that determines `hardware_threads()`, and every function's share (`codegen_stacks.h`); with `--check` it runs the backend for the counts and writes nothing |
+| `--memory-report`, `--memory-json` | print the opt-in compile-time memory report: data-stack counts, `GS_STACK_RESERVE`/`GS_STACK_GAP`/`GS_STACK_BUDGET`/`GS_MAX_STACKS`, thread cap, and per-stack bounded/unknown classification with reasons, reusing stack assignment and codegen's slot types (fixed/static-limited capacities are bounded; growable, runtime-capacity and unclassified uses are unknown, "not statically proved"). JSON has a stable shape for tools; neither flag changes generated C or the ABI |
 | `--stack-reserve size` | the address space reserved per data stack, written as `-DGS_STACK_RESERVE` (K/M/G/T suffixes; at least 64 KB, at most 2^48) |
 | `--no-bce` | skip bounds-check elimination (this also loses the loop-view hoist, §6.10, and the restated array loops that need BCE's facts, §6.12) |
 | `--bce-test` | verify `// bce:elide` / `// bce:keep` annotations in the sources |
@@ -8077,7 +8078,14 @@ the program out of address space. The budget plans for this; it is not
 enforced. Workers that hold no regions leave `hardware_threads()` uncapped.
 `--stacks` prints the counts, the cap and each function's share. A program
 built with `-DGS_STACK_STATS=1` reports each thread program's stacks and
-regions on stderr as that thread program ends.
+regions on stderr as that thread program ends. A program built with
+`-DGS_STACK_WATERMARK=1` also emits `gs_wm_touch` calls after stack-top bumps
+and restores (and after cached-top writebacks): the opt-in observer in
+`runtime_memstats.h` tracks each region's high-water mark against its initial
+top and the simultaneous sum `M(t)` across thread programs (with `M_peak` its
+maximum), reporting them as each thread program ends. When the define is off,
+no hook, state or generated-C change is emitted; the observer is profiling,
+not a bound or an enforced limit.
 
 **Ending a program.** A library build (`--header`) ends with `goose_exit`,
 which gives back what `goose_init` took, so that a host can start a program

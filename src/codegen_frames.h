@@ -954,6 +954,10 @@ inline string CodeGen::ExpandTopMarkers1(const string &b, TopCachePlan &plan,
     auto store = [&](string &out, size_t ind0, int k) {
         out.append(ind0, ' ');
         Append(out, toporder[k], "->top = ", active[k], ";\n");
+        if (stackwatermark) {
+            out.append(ind0, ' ');
+            Append(out, "gs_wm_touch(", toporder[k], ", ", active[k], ");\n");
+        }
         for (size_t j = 0; j < lenslots.size(); j++) {
             if (lenslots[j].stk != k || lenlocal[j].empty()) continue;
             out.append(ind0, ' ');
@@ -1100,8 +1104,10 @@ inline void CodeGen::PushSc(int kind) {
 
 inline void CodeGen::EmitRestores(const CScope &s) {
     if (s.defers.empty()) {
-        for (auto i = (int)s.saves.size() - 1; i >= 0; i--)
+        for (auto i = (int)s.saves.size() - 1; i >= 0; i--) {
             L(Top(s.saves[i].first), " = ", s.saves[i].second, ";");
+            if (stackwatermark) L("gs_wm_touch(", s.saves[i].first, ", ", Top(s.saves[i].first), ");");
+        }
         return;
     }
     // A deferred body registered after k saves runs after those made later
@@ -1112,7 +1118,10 @@ inline void CodeGen::EmitRestores(const CScope &s) {
     auto di = (int)defers.size() - 1;
     for (auto k = (int)saves.size(); k >= 0; k--) {
         for (; di >= 0 && (int)defers[di].first == k; di--) EmitDeferBody(defers[di].second);
-        if (k > 0) L(Top(saves[k - 1].first), " = ", saves[k - 1].second, ";");
+        if (k > 0) {
+            L(Top(saves[k - 1].first), " = ", saves[k - 1].second, ";");
+            if (stackwatermark) L("gs_wm_touch(", saves[k - 1].first, ", ", Top(saves[k - 1].first), ");");
+        }
     }
     assert(di < 0);
 }
@@ -1211,6 +1220,7 @@ inline void CodeGen::EmitAbandons(const CScope &s, int to, const string &valstk,
             ind++;
         }
         L(Top(a.stk), " = ", a.base, ";");
+        if (stackwatermark) L("gs_wm_touch(", a.stk, ", ", Top(a.stk), ");");
         L(a.lenlv, " = 0;");
         if (!cond.empty()) {
             ind--;
@@ -1225,12 +1235,13 @@ inline void CodeGen::EmitAbandons(const CScope &s, int to, const string &valstk,
 // included, which a recursive cycle's scratch locals rely on (§7.8).
 // Returns the stack expression; the caller emits `uint8_t *base = X->top;`
 // and registers it via SaveBase.
-inline string CodeGen::AllocStk(bool forlocal) {
+inline string CodeGen::AllocStk(bool forlocal, TypeExpr *t, const char *why) {
     auto k = stknext++;
     stkmax = std::max(stkmax, stknext);
     if (forlocal)
         for (auto i = (int)cscopes.size() - 1; i >= 0 && cscopes[i].kind == SC_STMT; i--)
             cscopes[i].stkbase = std::max(cscopes[i].stkbase, stknext);
+    NoteStackSlot(t, k, why);
     return SpIdx(k);
 }
 

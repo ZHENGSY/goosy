@@ -688,6 +688,7 @@ inline void CodeGen::LandValue(const string &stk, const string &top0, const stri
     L("int64_t ", n, " = (int64_t)(", Top(stk), " - ", start, ");");
     L("memmove(", top0, ", ", start, ", (size_t)", n, ");");
     L(TopW(stk), " = ", top0, " + ", n, ";");
+    if (stackwatermark) L("gs_wm_touch(", stk, ", ", Top(stk), ");");
     if (t && IsFrameObj(t)) {
         auto th = FoTailHdr(t, lenlv);
         L(th, ".base = ", top0, " + (", th, ".base - ", start, ");");
@@ -819,7 +820,7 @@ inline Dst CodeGen::DeclStackLocal(VarDef *d, bool forlocal) {
         // A return of another value finds it in front (ExitStart).
         if (!nd.inlined) openat[stk]++;
     } else {
-        stk = AllocStk(forlocal);
+        stk = AllocStk(forlocal, t);
     }
     vstk[d] = stk;
     // A named result lives at the destination, which outlives us: no
@@ -846,7 +847,7 @@ inline Dst CodeGen::DeclStackLocal(VarDef *d, bool forlocal) {
     if (own) SaveBase(forlocal, stk, cat(name, ".base"));
     if (d->reusable) {
         // Companion freelist: free slot indices on their own stack.
-        auto flstk = AllocStk(forlocal);
+        auto flstk = AllocStk(forlocal, nullptr, "reusable pool freelist; capacity not statically proved");
         auto fln = Unique2(cat(name, "_fl"));
         L("gs_rhdr ", fln, " = { ", Top(flstk), ", 0 };");
         SaveBase(forlocal, flstk, cat(fln, ".base"));

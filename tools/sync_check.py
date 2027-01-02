@@ -14,6 +14,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -144,6 +145,53 @@ def main() -> int:
     else:
         print("ok roundtrip / format")
 
+    # Opt-in memory report and watermark checks.
+    print("== memory reporting ==")
+    for name in ("52_goosy_capabilities_uses.goose", "67_goosy_showcase.goose",
+                 "65_goosy_thread_capability.goose"):
+        src = ROOT / "samples" / name
+        p = run([exe, "check", "--memory-report", str(src)], timeout=120)
+        text = p.stdout + p.stderr
+        if p.returncode != 0 or "Memory Analysis" not in text or \
+                "Note: \"unknown/unbounded\" means no finite static bound is proved" not in text:
+            fail(f"memory-report {name}", text)
+            break
+        p = run([exe, "check", "--memory-json", str(src)], timeout=120)
+        try:
+            report = json.loads(p.stdout) if p.returncode == 0 else None
+        except ValueError:
+            report = None
+        if not report or report.get("version") != 1 or "main" not in report or \
+                "workers" not in report or "total" not in report:
+            fail(f"memory-json {name}", p.stdout + p.stderr)
+            break
+    else:
+        with tempfile.TemporaryDirectory(prefix="goosy_mem_") as td:
+            source = Path(td) / "bounds.goose"
+            source.write_text(
+                "fn consume(x: u8[:]) -> i64 { return x.len; }\n"
+                "fn main() {\n"
+                "    var fixed: u8[8192] = default<u8[8192]>();\n"
+                "    var dyn: u8[>..] = [1];\n"
+                "    fixed[0] = (consume(fixed[..]) + dyn.len) as u8;\n"
+                "}\n")
+            p = run([exe, "check", "--memory-json", str(source)], timeout=120)
+            try:
+                report = json.loads(p.stdout) if p.returncode == 0 else None
+            except ValueError:
+                report = None
+            stacks = report and report.get("main", {}).get("stacks", [])
+            if not stacks or stacks[0].get("classification") != "bounded" or \
+                    stacks[0].get("boundBytes") != 8192 or \
+                    len(stacks) < 2 or stacks[1].get("classification") != "unknown" or \
+                    not stacks[1].get("reason"):
+                fail("memory classification", p.stdout + p.stderr)
+            else:
+                p = run([exe, "run", "-DGS_STACK_WATERMARK=1", str(source)], timeout=120)
+                if p.returncode != 0 or "M_peak" not in p.stderr:
+                    fail("stack watermark run", p.stdout + p.stderr)
+                else:
+                    print("ok memory report / watermark")
     # Claims / capaudit smoke checks.
     print("== claims / capaudit ==")
     sample46 = ROOT / "samples" / "46_goosy_capability_patterns.goose"

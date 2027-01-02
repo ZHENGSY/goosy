@@ -2042,6 +2042,46 @@ def main():
         r"^worker `worker`: 0 data stacks \+ 0 argument and global stacks = 0 regions$",
         r"^thread cap: none, no worker holds a region$",
     ])
+    # The opt-in compile-time memory report (--memory-report / --memory-json):
+    # a large fixed array's slot is bounded with its constant capacity, a
+    # growable array's slot is unknown (not statically proved) with a reason,
+    # and the JSON carries the same classification.
+    def memory_report():
+        source = gendir / "memory_report.goose"
+        source.write_text(
+            "fn consume(x: u8[:]) -> i64 { return x.len; }\n"
+            "fn main() {\n"
+            "    var fixed: u8[8192] = default<u8[8192]>();\n"
+            "    var dyn: u8[>..] = [1];\n"
+            "    fixed[0] = (consume(fixed[..]) + dyn.len) as u8;\n"
+            "}\n")
+        code, out, err = r.goose("check", "--memory-report", source)
+        report = out + err
+        if code != 0 or "Memory Analysis" not in report or \
+                "stack 0: bounded, <= 8 KB" not in report or \
+                "stack 1: unknown/unbounded (not statically proved): growable array" not in report or \
+                "Total: unknown/unbounded (not statically proved)" not in report or \
+                "Note: \"unknown/unbounded\" means no finite static bound is proved" not in report:
+            r.fail("memory-report", report)
+        else:
+            r.ok("memory-report")
+        code, out, err = r.goose("check", "--memory-json", source)
+        try:
+            report = json.loads(out) if code == 0 else None
+        except ValueError:
+            report = None
+        stacks = report and report.get("main", {}).get("stacks", [])
+        if not report or report.get("version") != 1 or \
+                report["main"].get("classification") != "unknown" or \
+                len(stacks) < 2 or stacks[0].get("classification") != "bounded" or \
+                stacks[0].get("boundBytes") != 8192 or \
+                stacks[1].get("classification") != "unknown" or \
+                not stacks[1].get("reason") or \
+                "unknown/unbounded means no finite static bound is proved" not in report.get("note", ""):
+            r.fail("memory-json", out + err)
+        else:
+            r.ok("memory-json")
+    r.show_task(memory_report)
     # Keep the operands at or below the element limit. Only the packed
     # layout, including length headers, padding and tags, exceeds it (§10.4).
     def layout_limit():

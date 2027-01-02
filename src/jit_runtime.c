@@ -26,6 +26,7 @@ static void gs_jit_trace(void);
 static GS_NORETURN void gs_jit_exit(int code);
 #include "runtime/runtime_impl.h"
 #include "runtime/runtime_threads.h"
+#include "runtime/runtime_memstats.h"
 #include "runtime/runtime_ext.h"
 #include "runtime/runtime_os.h"
 

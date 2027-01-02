@@ -673,6 +673,25 @@ struct CodeGen {
     // GS_MAX_STACKS as the program is configured (main.cpp): the most data
     // stacks one thread program may use at once, zero for no limit.
     int64_t maxstacks = 0;
+    // GS_STACK_WATERMARK: the runtime watermark hooks are enabled, so emitted
+    // stack-top changes call gs_wm_touch (runtime_memstats.h). Off by default:
+    // no hook is emitted and no stack-top accounting changes.
+    bool stackwatermark = false;
+    // What each emitted function's own indexed stack slot can hold, for the
+    // opt-in compile-time memory report (codegen_stacks.h). A slot is bounded
+    // only when every recorded use of it is a constant-size fixed/limited value;
+    // anything dynamic or unclassified is unknown (not statically proved).
+    struct StackSlotInfo {
+        bool bounded = false;
+        int64_t bound = 0;
+        string reason;
+    };
+    unordered_map<FnSpec *, map<int, StackSlotInfo>> stackslots;
+    StackSlotInfo ClassifyStackType(TypeExpr *t, const char *why);
+    void NoteStackSlot(FnSpec *sp, int k, const StackSlotInfo &info);
+    void NoteStackSlot(TypeExpr *t, int k, const char *why = nullptr) {
+        NoteStackSlot(curspec, k, ClassifyStackType(t, why));
+    }
     void NoteStackCall(FnSpec *callee, Line ln) {
         stackcalls[curspec].push_back({ callee, stknext, ln });
     }
@@ -687,6 +706,8 @@ struct CodeGen {
         int64_t maxstacks;
     };
     void StackReport(FILE *out, const StackConfig &cfg);
+    void MemoryReport(FILE *out, const StackConfig &cfg);
+    void MemoryJson(string &out, const StackConfig &cfg);
 
     // Long-distance return targets (§7.9): id, per-ret TLS channels. The C
     // spells an id only as what gs_rf is compared with or set to and in its
@@ -1108,7 +1129,7 @@ struct CodeGen {
     };
     void RegisterDefer(Defer *d);
     void EmitDeferBody(Defer *d);
-    string AllocStk(bool forlocal);
+    string AllocStk(bool forlocal, TypeExpr *t = nullptr, const char *why = nullptr);
     void SaveBase(bool forlocal, const string &stk, const string &basevar);
 
     // Globals keep their names for the whole run; locals are named per
@@ -1439,7 +1460,10 @@ struct CodeGen {
     // top, bumping it. All branches of value-producing control constructs
     // construct to the same destination; calls pass the stack down.
 
-    void Bump(const string &stk, const string &n) { L(TopW(stk), " += ", n, ";"); }
+    void Bump(const string &stk, const string &n) {
+        L(TopW(stk), " += ", n, ";");
+        if (stackwatermark) L("gs_wm_touch(", stk, ", ", Top(stk), ");");
+    }
 
     void EmitValStore(const string &stk, TypeExpr *t, const string &x);
     void StoreWhole(const string &p, TypeExpr *t, const string &x);
@@ -2035,10 +2059,10 @@ struct CodeGen {
             bool _norfcheck = false, bool _library = false, bool _sharedlibrary = false,
             int64_t _maxstacks = 0, bool _noelide = false, bool _linedirs = false,
             bool _splitbuild = false, bool _spmdreport = false, bool checkonly = false,
-            bool _reportaborts = false)
+            bool _reportaborts = false, bool _stackwatermark = false)
         : ast(_ast), library(_library), sharedlibrary(_sharedlibrary),
           norfcheck(_norfcheck), noelide(_noelide), splitbuild(_splitbuild),
-          linedirs(_linedirs), maxstacks(_maxstacks) {
+          linedirs(_linedirs), maxstacks(_maxstacks), stackwatermark(_stackwatermark) {
         if (auto e = getenv("GOOSE_SPMD")) spmdon = *e != '0';
         spmdreport = _spmdreport;
         reportaborts = _reportaborts;

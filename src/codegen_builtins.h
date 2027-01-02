@@ -309,7 +309,7 @@ inline vector<string> CodeGen::EmitBuiltin(Call *c, Dst d0) {
                 string stk = d0.k == DK_STACK ? d0.s : "";
                 string base = T();
                 if (stk.empty()) {
-                    stk = AllocStk(false);
+                    stk = AllocStk(false, t);
                     L("uint8_t *", base, " = ", Top(stk), ";");
                     SaveBase(false, stk, base);
                 } else {
@@ -1345,6 +1345,7 @@ inline void CodeGen::EmitThreadThunk(FnSpec *sp, int64_t stacks) {
     auto &ki = sinfo[sp];
     string b;
     Append(b, FnLinkage(), "void ", name, "(uint8_t *p) {\n    gs_stack_block(", stacks, ");\n",
+           stackwatermark ? "    gs_wm_register();\n" : "",
            "    gs_entry_state = 2;\n");
     vector<string> args;
     int regions = 0;    // The dedicated stacks the thunk reserves (thunkregions).
@@ -1355,6 +1356,7 @@ inline void CodeGen::EmitThreadThunk(FnSpec *sp, int64_t stacks) {
             auto a = cat("a", i), stk = cat(a, "_stk");
             regions++;
             Append(b, "    gs_stack ", stk, "; gs_stack_init(&", stk, ");\n",
+                   stackwatermark ? "    gs_wm_register();\n" : "",
                    "    ", RzCT(pt), " ", a, ";\n",
                    "    {\n        int64_t sz = *(gs_i64 *)p; p += 8;\n");
             auto pre = IsFrameObj(pt) ? FoPrefixSize(pt) : string("0");
@@ -1365,7 +1367,8 @@ inline void CodeGen::EmitThreadThunk(FnSpec *sp, int64_t stacks) {
                    "        ", hdr, ".len = *(gs_i64 *)p;\n",
                    "        GS_MEMCPY(", stk, ".top, p + 8 + ", pre,
                    ", (size_t)(sz - 8 - ", pre, "));\n",
-                   "        ", stk, ".top += sz - 8 - ", pre, "; p += sz;\n    }\n");
+                   "        ", stk, ".top += sz - 8 - ", pre, "; p += sz;\n    }\n",
+                   stackwatermark ? cat("    gs_wm_touch(&", stk, ", ", stk, ".top);\n") : "");
             args.push_back(a);
             args.push_back(cat("&", stk));
         } else if (IsBytesT(pt)) {
@@ -1402,7 +1405,8 @@ inline void CodeGen::EmitThreadThunk(FnSpec *sp, int64_t stacks) {
         if (IsResz(d->type)) {
             auto stk = gstks[d];
             regions++;
-            Append(b, "        gs_stack_init(", stk, ");\n");
+            Append(b, "        gs_stack_init(", stk, ");\n",
+                   stackwatermark ? "        gs_wm_register();\n" : "");
             if (IsFrameObj(d->type)) {
                 auto th = FoTailHdr(d->type, gn);
                 auto pre = FoPrefixSize(d->type);
@@ -1411,7 +1415,8 @@ inline void CodeGen::EmitThreadThunk(FnSpec *sp, int64_t stacks) {
                        "        ", th, ".len = *(gs_i64 *)img;\n",
                        "        GS_MEMCPY(", stk, "->top, img + 8 + ", pre, ", (size_t)(sz - 8 - ",
                        pre, "));\n",
-                       "        ", stk, "->top += sz - 8 - ", pre, ";\n");
+                       "        ", stk, "->top += sz - 8 - ", pre, ";\n",
+                       stackwatermark ? cat("        gs_wm_touch(", stk, ", ", stk, "->top);\n") : "");
             } else if (d->reusable) {
                 // [count][elements][freelist count][entries]: fixed-size
                 // elements, so the element bytes are the count's.
@@ -1424,25 +1429,31 @@ inline void CodeGen::EmitThreadThunk(FnSpec *sp, int64_t stacks) {
                        "        ", gn, ".len = cnt;\n",
                        "        GS_MEMCPY(", stk, "->top, img + 8, (size_t)ebytes);\n",
                        "        ", stk, "->top += ebytes;\n",
+                       stackwatermark ? cat("        gs_wm_touch(", stk, ", ", stk, "->top);\n") : "",
                        "        gs_stack_init(", p.second, ");\n",
+                       stackwatermark ? "        gs_wm_register();\n" : "",
                        "        ", p.first, ".base = ", p.second, "->top;\n",
                        "        ", p.first, ".len = *(gs_i64 *)(img + 8 + ebytes);\n",
                        "        GS_MEMCPY(", p.second, "->top, img + 16 + ebytes, (size_t)(",
                        p.first, ".len * ", flsz, "));\n",
-                       "        ", p.second, "->top += ", p.first, ".len * ", flsz, ";\n");
+                       "        ", p.second, "->top += ", p.first, ".len * ", flsz, ";\n",
+                       stackwatermark ? cat("        gs_wm_touch(", p.second, ", ", p.second, "->top);\n") : "");
             } else {
                 Append(b, "        ", gn, ".base = ", stk, "->top;\n",
                        "        ", gn, ".len = *(gs_i64 *)img;\n",
                        "        GS_MEMCPY(", stk, "->top, img + 8, (size_t)(sz - 8));\n",
-                       "        ", stk, "->top += sz - 8;\n");
+                       "        ", stk, "->top += sz - 8;\n",
+                       stackwatermark ? cat("        gs_wm_touch(", stk, ", ", stk, "->top);\n") : "");
             }
         } else if (IsBytesT(d->type)) {
             auto stk = gstks[d];
             regions++;
             Append(b, "        gs_stack_init(", stk, ");\n",
+                   stackwatermark ? "        gs_wm_register();\n" : "",
                    "        ", gn, " = ", stk, "->top;\n",
                    "        GS_MEMCPY(", stk, "->top, img, (size_t)sz);\n",
-                   "        ", stk, "->top += sz;\n");
+                   "        ", stk, "->top += sz;\n",
+                   stackwatermark ? cat("        gs_wm_touch(", stk, ", ", stk, "->top);\n") : "");
         } else {
             Append(b, "        GS_MEMCPY(&", gn, ", img, (size_t)sz);\n");
         }
@@ -1450,7 +1461,8 @@ inline void CodeGen::EmitThreadThunk(FnSpec *sp, int64_t stacks) {
     }
     string argstr;
     for (size_t i = 0; i < args.size(); i++) Append(argstr, i ? ", " : "", args[i]);
-    Append(b, "    ", ki.cname, "(", argstr, ");\n}\n\n");
+    Append(b, "    ", ki.cname, "(", argstr, ");\n",
+           stackwatermark ? "    gs_wm_report();\n    gs_wm_leave();\n" : "", "}\n\n");
     code += b;
     thunkregions[sp] = regions;
 }
