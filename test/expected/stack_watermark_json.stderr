@@ -1,0 +1,4 @@
+goose stack watermark json: {"version":1,"recordType":"exit"
+"kind":"indexed"
+"currentBytes":
+"regionHighWatermarkBytes":

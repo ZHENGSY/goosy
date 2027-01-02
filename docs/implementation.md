@@ -216,7 +216,7 @@ their whitespace) and parses both (the same `Ast::Dump` and `DumpDocs`).
 | `-O0`, `-O1`, `-O2` (default) | inlining thresholds (§4); folding and propagation run at every level; base-case inlining, tail-recursion elimination and min/max regrouping need `-O1` or above |
 | `--specs` | print every live specialization's optimized body |
 | `--stacks` | print the data stack count of the main program and of each worker, the number of regions these add up to, the thread cap that determines `hardware_threads()`, and every function's share (`codegen_stacks.h`); with `--check` it runs the backend for the counts and writes nothing |
-| `--memory-report`, `--memory-json` | print the opt-in compile-time memory report: data-stack counts, `GS_STACK_RESERVE`/`GS_STACK_GAP`/`GS_STACK_BUDGET`/`GS_MAX_STACKS`, thread cap, and per-stack bounded/unknown classification with reasons, reusing stack assignment and codegen's slot types (fixed/static-limited capacities are bounded; growable, runtime-capacity and unclassified uses are unknown, "not statically proved"). JSON has a stable shape for tools; neither flag changes generated C or the ABI |
+| `--memory-report`, `--memory-json`, `--max-concurrent-workers N` | print the opt-in compile-time memory report (text on stderr for `--memory-report`, pure JSON version 2 on stdout for `--memory-json`): data-stack counts, dedicated global/worker stacks (`dedicatedEntries` carry `slot` and runtime region `index = dataStacks + slot`), `GS_STACK_RESERVE`/`GS_STACK_GAP`/`GS_STACK_BUDGET`/`GS_MAX_STACKS`, `threadCap` (reservation-budget cap on `hardware_threads()` only, never on `thread_spawn`), explicit `concurrency` contract, strict `bounded`/`unknown`/`unbounded` classification with reasons, `excludes` scope list, and `total` (bounded over workers only with `--max-concurrent-workers=N` or when no worker holds a region). Reuses stack assignment and codegen's slot types: fixed and statically capacity-limited `T[..k]` values are `bounded`; variable-length (`T[]`), runtime-capacity (`T[..]`) and bytes temporaries (including `thread_spawn` packets) are `unknown`; growable/resizable values and reusable-pool freelists are `unbounded`. Sequential reuse takes the maximum, simultaneous call-offset slots sum, sums are overflow-checked into `unknown`, and `workers[i].boundBytes` is per single worker instance. Neither flag changes generated C or the ABI. See [goosy-memory-report-schema.md](goosy-memory-report-schema.md) |
 | `--stack-reserve size` | the address space reserved per data stack, written as `-DGS_STACK_RESERVE` (K/M/G/T suffixes; at least 64 KB, at most 2^48) |
 | `--no-bce` | skip bounds-check elimination (this also loses the loop-view hoist, §6.10, and the restated array loops that need BCE's facts, §6.12) |
 | `--bce-test` | verify `// bce:elide` / `// bce:keep` annotations in the sources |
@@ -8079,13 +8079,64 @@ enforced. Workers that hold no regions leave `hardware_threads()` uncapped.
 `--stacks` prints the counts, the cap and each function's share. A program
 built with `-DGS_STACK_STATS=1` reports each thread program's stacks and
 regions on stderr as that thread program ends. A program built with
-`-DGS_STACK_WATERMARK=1` also emits `gs_wm_touch` calls after stack-top bumps
-and restores (and after cached-top writebacks): the opt-in observer in
-`runtime_memstats.h` tracks each region's high-water mark against its initial
-top and the simultaneous sum `M(t)` across thread programs (with `M_peak` its
-maximum), reporting them as each thread program ends. When the define is off,
-no hook, state or generated-C change is emitted; the observer is profiling,
-not a bound or an enforced limit.
+`-DGS_STACK_WATERMARK=1` (text report) or `-DGS_STACK_WATERMARK_JSON=1`
+(machine-readable JSON record line; also turns on `stackwatermark` hooks) also
+emits `gs_wm_touch` calls after stack-top bumps and restores (and after
+cached-top writebacks and worker thunk argument/global-copy initialization)
+and `gs_wm_register` after `gs_stack_block` and each dedicated `gs_stack_init`.
+The opt-in observer in `runtime_memstats.h` separates two metrics:
+
+- `region_high_watermark` is the historical maximum of one region's used bytes
+  `max(0, top - initial_top)` while its thread program lives. It persists
+  across sequential scope reuse of the same stack slot in that thread program
+  (so reuse reports the maximum, not a sum) and resets for a new worker or a
+  restarted program instance.
+- `program_peak_live_memory = max_t M(t)` is the maximum of `M(t)`, the sum of
+  current used bytes over all live regions of all active thread programs. A
+  worker contributes from registration until it leaves; normal exit and
+  contained abort both remove its remaining contribution exactly once
+  (`gs_wm_leave()` is idempotent and hooked through `gs_release_regions` in
+  `runtime_memstats.h` without altering default runtime text).
+
+Per-thread `base`/`high`/`cur` arrays, region count, block stack count
+(`gs_wm_blockn`, which labels watermark JSON `kind` as `indexed` vs
+`dedicated`) and live subtotal are TLS; region lookup on the touch hot path is
+an O(1) expected-time open-addressing hash table rebuilt only on
+`gs_wm_register` (load factor `<= 1/2`, linear fallback for unregistered
+stacks). Global `M(t)` and `M_peak` are updated **lock-free** with
+`__atomic_*` (`__ATOMIC_SEQ_CST`) or MSVC `Interlocked*` atomics — no mutex:
+fetch-add defines a total order of `M(t)` values and every positive-delta
+producer atomic-maxes its observed post-add total into `M_peak`, so
+`M_peak == max_t M(t)` exactly.
+
+Each JSON record (and the single-line `fprintf` that emits it, preventing
+concurrent line interleaving) carries `"version":1`, `"recordType":"exit"`,
+`thread`/`threadId`, `liveNowBytes`, `programPeakLiveMemoryBytes` and `regions`
+of `{index, kind, currentBytes, regionHighWatermarkBytes}`. Watermark builds
+also export non-destructive snapshot functions (`gs_wm_snapshot_json_buf`
+returning full length and always NUL-terminating within `cap`,
+`gs_wm_snapshot_json`, `gs_wm_snapshot_report`) and `gs_wm_reset_peak()`
+(CAS-lowering `M_peak` to current `M(t)` without raising it).
+
+In `--header` library builds (`goose_init`/`goose_exit`), watermark observation
+stays open after `goose_init` returns so `export fn` calls are still observed;
+the final report and `gs_wm_leave()` run inside `goose_exit()` immediately
+before `gs_rt_stop()`, and a later `goose_init` starts with fresh TLS state and
+reset `M(t)`/`M_peak`. In single-file C output the `runtime_memstats.h` body is
+compiled into the program only when watermark is on (in `--emit-runtime`
+separate runtime objects it is compiled unconditionally for link
+convenience); when both defines are off, generated program C has no hook calls
+or watermark header prototypes and is byte-identical.
+
+Records, metrics, scope exclusions (data stacks only: native C stack, extern/FFI
+heap, worker `gs_gl` heap copy and spawn packet heap, guard pages and alignment
+pads are excluded) and cross-validation rules are in
+[goosy-memory-report-schema.md](goosy-memory-report-schema.md). The observer is
+a runtime observation of the executed path, never a worst-case bound or an
+enforced limit; tests cross-validate it against statically bounded fixtures
+(`memory_*` and `stack_watermark*` under `test/runtime`,
+`watermark_library_host`, `runtime_memstats`, `compiler_memreport`,
+`test/run_tests.py`, `tools/sync_check.py`).
 
 **Ending a program.** A library build (`--header`) ends with `goose_exit`,
 which gives back what `goose_init` took, so that a host can start a program

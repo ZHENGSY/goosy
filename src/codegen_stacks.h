@@ -175,51 +175,117 @@ inline void CodeGen::StackReport(FILE *out, const StackConfig &cfg) {
 // ------------------------------------------------------------------
 // Opt-in compile-time memory report (--memory-report / --memory-json).
 // It reuses the stack assignment above and the concrete types codegen put on
-// each indexed stack slot. A slot is reported bounded only when every recorded
-// use of it is a constant-size fixed or statically limited value with a known
-// capacity. Dynamic, growable, runtime-capacity and unclassified uses are
-// unknown/unbounded, which means no finite static bound is proved, not a proof
-// that the program will grow without bound or run out of memory.
+// each indexed stack slot. Classification is three-state and strict:
+//   bounded   - every recorded use has a statically proven finite bound
+//               (a constant-size fixed or statically capacity-limited value).
+//   unknown   - the analysis cannot prove a bound from the available input,
+//               runtime or contract information (variable-length arrays,
+//               runtime-capacity limited arrays, unclassified temporaries).
+//   unbounded - the language construct explicitly permits growth with no
+//               static upper bound (growable/resizable values), unless some
+//               analysis proves a bound for every recorded use.
+// A slot or summary is bounded only when every contributor is bounded; it is
+// unbounded if any contributor is unbounded, otherwise unknown. Reasons from
+// all non-bounded contributors are kept. Runtime watermarks observe one run
+// and are never a worst-case proof.
+
+namespace memreport_detail {
+
+inline MemClass JoinClass(MemClass a, MemClass b) {
+    if (a == MemClass::Unbounded || b == MemClass::Unbounded) return MemClass::Unbounded;
+    if (a == MemClass::Unknown || b == MemClass::Unknown) return MemClass::Unknown;
+    return MemClass::Bounded;
+}
+
+inline void AddReasonText(string &a, const string &r) {
+    if (r.empty()) return;
+    if (a.empty()) a = r;
+    else if (a.find(r) == string::npos) a += "; " + r;
+}
+
+inline void AddReason(vector<string> &v, const string &r) {
+    if (r.empty()) return;
+    for (auto &x : v) if (x == r) return;
+    v.push_back(r);
+}
+
+inline void MergeSlotInfo(CodeGen::StackSlotInfo &a, const CodeGen::StackSlotInfo &b,
+                          bool &seen) {
+    if (!seen) {
+        a = b;
+        seen = true;
+        return;
+    }
+    auto joined = JoinClass(a.cls, b.cls);
+    if (joined == MemClass::Bounded) {
+        if (b.bound > a.bound) a.bound = b.bound;
+        a.reason.clear();
+    } else {
+        string reason;
+        AddReasonText(reason, a.reason);
+        AddReasonText(reason, b.reason);
+        a.bound = 0;
+        a.reason = reason;
+    }
+    a.cls = joined;
+}
+
+inline const char *ClassName(MemClass c) {
+    switch (c) {
+        case MemClass::Bounded: return "bounded";
+        case MemClass::Unknown: return "unknown";
+        case MemClass::Unbounded: return "unbounded";
+    }
+    return "unknown";
+}
+
+}  // namespace memreport_detail
 
 inline CodeGen::StackSlotInfo CodeGen::ClassifyStackType(TypeExpr *t, const char *why) {
     StackSlotInfo info;
     if (t && IsFix(t)) {
-        info.bounded = true;
+        info.cls = MemClass::Bounded;
         info.bound = FixedSize(t);
         return info;
     }
-    info.bounded = false;
-    if (why && *why) {
-        info.reason = why;
-    } else if (!t) {
-        info.reason = "unclassified stack use; capacity not statically proved";
-    } else if (t->kind == TY_ARRAY) {
+    if (t && t->kind == TY_ARRAY) {
         switch (t->arr->akind) {
             case A_FIXED:
-                info.bounded = true;
+                info.cls = MemClass::Bounded;
                 info.bound = FixedSize(t);
-                info.reason.clear();
                 return info;
-            case A_GROW: case A_GROWSHRINK:
-                info.reason = "growable array (append/resize); capacity not statically proved";
+            case A_GROW:
+            case A_GROWSHRINK:
+                info.cls = MemClass::Unbounded;
+                info.reason = "growable array (append/resize) permits growth with no static upper bound";
                 break;
             case A_LIMITED:
-                info.reason = "limited array with runtime capacity; capacity not statically proved";
+                info.cls = MemClass::Unknown;
+                info.reason = "limited array with runtime capacity; capacity is not statically known";
                 break;
             case A_VAR:
-                info.reason = "variable-length array with input-dependent capacity";
+                info.cls = MemClass::Unknown;
+                info.reason = "variable-length array; length depends on runtime input/contract";
                 break;
             default:
-                info.reason = "dynamic array; capacity not statically proved";
+                info.cls = MemClass::Unknown;
+                info.reason = "dynamic array; bound not statically proved";
                 break;
         }
-    } else if (IsResz(t)) {
-        info.reason = "resizable value; capacity not statically proved";
-    } else if (IsBytesT(t)) {
-        info.reason = "bytes value with dynamic capacity; capacity not statically proved";
+    } else if (t && IsResz(t)) {
+        info.cls = MemClass::Unbounded;
+        info.reason = "resizable value (growable tail) permits growth with no static upper bound";
+    } else if (t && IsBytesT(t)) {
+        info.cls = MemClass::Unknown;
+        info.reason = "variable-size value; length depends on runtime input/contract";
+    } else if (!t) {
+        info.cls = MemClass::Unknown;
+        info.reason = "unclassified stack use; bound not statically proved";
     } else {
-        info.reason = "dynamic value; capacity not statically proved";
+        info.cls = MemClass::Unknown;
+        info.reason = "dynamic value; bound not statically proved";
     }
+    if (why && *why) info.reason = why;
     return info;
 }
 
@@ -234,89 +300,108 @@ inline void CodeGen::NoteStackSlot(FnSpec *sp, int k, const StackSlotInfo &info)
         it->second[k] = info;
         return;
     }
-    auto &a = sit->second;
-    if (a.bounded && info.bounded) {
-        if (info.bound > a.bound) a.bound = info.bound;
-        a.reason.clear();
-    } else if (!a.bounded && !info.bounded) {
-        if (a.reason.empty()) a.reason = info.reason;
-        else if (!info.reason.empty() && a.reason.find(info.reason) == string::npos)
-            a.reason += "; " + info.reason;
-    } else if (a.bounded && !info.bounded) {
-        a = info;
-    }
+    bool seen = true;
+    memreport_detail::MergeSlotInfo(sit->second, info, seen);
 }
 
 namespace memreport_detail {
 
 inline void MergeSlot(CodeGen::StackSlotInfo &a, const CodeGen::StackSlotInfo &b, char &seen) {
-    if (!seen) {
-        a = b;
-        seen = 1;
-        return;
-    }
-    if (a.bounded && b.bounded) {
-        if (b.bound > a.bound) a.bound = b.bound;
-        a.reason.clear();
-    } else if (!a.bounded && !b.bounded) {
-        if (a.reason.empty()) a.reason = b.reason;
-        else if (!b.reason.empty() && a.reason.find(b.reason) == string::npos)
-            a.reason += "; " + b.reason;
-    } else if (a.bounded && !b.bounded) {
-        a = b;
-    }
-}
-
-inline void AddReason(vector<string> &v, const string &r) {
-    if (r.empty()) return;
-    for (auto &x : v) if (x == r) return;
-    v.push_back(r);
-}
-
-inline string DedicatedReason(bool worker) {
-    return worker
-        ? "dedicated worker argument/global stack (resizable or bytes value); "
-          "capacity not statically proved"
-        : "dedicated global stack (resizable or bytes value); capacity not statically proved";
+    bool s = seen != 0;
+    bool was = s;
+    MergeSlotInfo(a, b, s);
+    seen = s ? 1 : 0;
+    if (!was && seen) a = b;
 }
 
 struct Summary {
     int64_t dataStacks = 0, dedicated = 0, regions = 0;
-    bool bounded = false;
+    MemClass cls = MemClass::Bounded;
     int64_t bound = 0;
+    bool overflow = false;
     vector<string> reasons;
+    vector<string> dedicatedReasons;
     vector<CodeGen::StackSlotInfo> stacks;
+    vector<CodeGen::StackSlotInfo> dedSlots;
+    CodeGen::StackSlotInfo dedicatedInfo;
 };
 
-inline Summary MakeSummary(const vector<CodeGen::StackSlotInfo> &slots, int64_t dedicated,
-                           bool worker) {
+inline bool AddChecked(int64_t a, int64_t b, int64_t &out) {
+    if (a < 0 || b < 0 || a > INT64_MAX - b) return false;
+    out = a + b;
+    return true;
+}
+
+inline void Accumulate(Summary &s, const CodeGen::StackSlotInfo &c) {
+    if (c.cls == MemClass::Bounded) {
+        if (s.cls == MemClass::Bounded) {
+            int64_t next = 0;
+            if (!AddChecked(s.bound, c.bound, next)) s.overflow = true;
+            else s.bound = next;
+        }
+    } else {
+        s.cls = JoinClass(s.cls, c.cls);
+        AddReason(s.reasons, c.reason);
+    }
+}
+
+inline Summary MakeSummary(const vector<CodeGen::StackSlotInfo> &slots,
+                           const vector<CodeGen::StackSlotInfo> &dedicated) {
     Summary s;
     s.dataStacks = (int64_t)slots.size();
-    s.dedicated = dedicated;
-    s.regions = s.dataStacks + dedicated;
+    s.dedicated = (int64_t)dedicated.size();
+    s.regions = s.dataStacks + s.dedicated;
     s.stacks = slots;
-    s.bounded = true;
+    s.dedSlots = dedicated;
+    s.cls = MemClass::Bounded;
     s.bound = 0;
-    for (auto &st : slots) {
-        if (st.bounded) {
-            s.bound += st.bound;
+    for (auto &st : slots) Accumulate(s, st);
+    MemClass dcls = MemClass::Bounded;
+    int64_t dbound = 0;
+    bool doverflow = false;
+    for (auto &d : dedicated) {
+        if (d.cls == MemClass::Bounded) {
+            if (dcls == MemClass::Bounded) {
+                int64_t next = 0;
+                if (!AddChecked(dbound, d.bound, next)) doverflow = true;
+                else dbound = next;
+            }
         } else {
-            s.bounded = false;
-            AddReason(s.reasons, st.reason);
+            dcls = JoinClass(dcls, d.cls);
+            AddReason(s.dedicatedReasons, d.reason);
         }
     }
-    if (dedicated > 0) {
-        s.bounded = false;
-        AddReason(s.reasons, DedicatedReason(worker));
+    if (doverflow) {
+        dcls = JoinClass(dcls, MemClass::Unknown);
+        AddReason(s.dedicatedReasons, "dedicated stack bound sum exceeds 64-bit range");
     }
-    if (!s.bounded) s.bound = 0;
+    CodeGen::StackSlotInfo dagg;
+    dagg.cls = dcls;
+    dagg.bound = dcls == MemClass::Bounded ? dbound : 0;
+    for (auto &r : s.dedicatedReasons) AddReasonText(dagg.reason, r);
+    s.dedicatedInfo = dagg;
+    if (dcls == MemClass::Bounded && s.cls == MemClass::Bounded) {
+        int64_t next = 0;
+        if (!AddChecked(s.bound, dbound, next)) s.overflow = true;
+        else s.bound = next;
+    }
+    s.cls = JoinClass(s.cls, dcls);
+    for (auto &r : s.dedicatedReasons) AddReason(s.reasons, r);
+    if (s.overflow) {
+        s.cls = MemClass::Unknown;
+        AddReason(s.reasons, "stack bound sum exceeds 64-bit range");
+    }
+    if (s.cls != MemClass::Bounded) s.bound = 0;
     return s;
 }
 
 // The absolute indexed stacks a thread program reaches, as the union of the
 // function slots the roots reach and the call offsets they hand on. Members of
 // a recursive cycle share the cycle's base (calls into the cycle carry no
-// stack in use, codegen_stacks.h).
+// stack in use, codegen_stacks.h). Repeated sequential uses of one absolute
+// index merge to the maximum bound (never a sum); distinct absolute indices
+// sum in the summary because they are simultaneously live along the call
+// offsets.
 inline vector<CodeGen::StackSlotInfo> CollectAbsStacks(CodeGen &cg,
                                                        const vector<FnSpec *> &roots,
                                                        int64_t nstacks) {
@@ -358,9 +443,9 @@ inline vector<CodeGen::StackSlotInfo> CollectAbsStacks(CodeGen &cg,
     for (auto r : roots) walk(r, 0);
     for (int64_t i = 0; i < nstacks; i++) {
         if (!seen[(size_t)i]) {
-            abs[(size_t)i].bounded = true;
+            abs[(size_t)i].cls = MemClass::Bounded;
             abs[(size_t)i].bound = 0;
-            abs[(size_t)i].reason = "unused (no data stack use recorded)";
+            abs[(size_t)i].reason.clear();
         }
     }
     return abs;
@@ -386,20 +471,88 @@ inline bool CapOf(CodeGen &cg, const CodeGen::StackConfig &cfg,
     return true;
 }
 
-inline void WriteJsonSlot(string &s, int64_t index, const CodeGen::StackSlotInfo &st) {
-    Append(s, "{\"index\":", index, ",\"classification\":\"",
-           st.bounded ? "bounded" : "unknown", "\",\"boundBytes\":");
-    if (st.bounded) Append(s, st.bound);
+struct Overall {
+    MemClass cls = MemClass::Bounded;
+    int64_t bound = 0;
+    vector<string> reasons;
+};
+
+// Per-worker summaries in `workers` are per single worker instance. A total
+// data-stack bound over concurrent workers needs a concurrency bound: the
+// GS_STACK_BUDGET-derived threadCap only limits hardware_threads() (pool
+// sizing), never explicit thread_spawn calls (gs_thread_start checks only
+// thread id space). So total is bounded over workers only when the caller
+// supplies an explicit contract bound via --max-concurrent-workers=N.
+inline Overall TotalOf(const Summary &mainS, const vector<Summary *> &workers,
+                       int64_t workerregions, int64_t maxconworkers) {
+    Overall o;
+    auto collect = [&](const Summary &s) {
+        if (s.cls != MemClass::Bounded) {
+            o.cls = JoinClass(o.cls, s.cls);
+            for (auto &r : s.reasons) AddReason(o.reasons, r);
+        }
+    };
+    collect(mainS);
+    for (auto w : workers) collect(*w);
+    if (o.cls != MemClass::Bounded) return o;
+    if (workers.empty() || workerregions == 0) {
+        o.bound = mainS.bound;
+        return o;
+    }
+    if (maxconworkers < 1) {
+        o.cls = MemClass::Unknown;
+        AddReason(o.reasons,
+                  "concurrent worker count is not bounded by the program (GS_STACK_BUDGET caps "
+                  "hardware_threads() only, not thread_spawn; pass --max-concurrent-workers=N for "
+                  "an explicit concurrency bound)");
+        return o;
+    }
+    int64_t maxW = 0;
+    for (auto w : workers) maxW = std::max(maxW, w->bound);
+    int64_t wsum = 0;
+    if (maxconworkers > 0 && maxW > INT64_MAX / maxconworkers) {
+        o.cls = MemClass::Unknown;
+        AddReason(o.reasons, "combined worker bound exceeds 64-bit range");
+        return o;
+    }
+    wsum = maxconworkers * maxW;
+    int64_t total = 0;
+    if (!AddChecked(mainS.bound, wsum, total)) {
+        o.cls = MemClass::Unknown;
+        AddReason(o.reasons, "combined worker bound exceeds 64-bit range");
+        return o;
+    }
+    o.bound = total;
+    return o;
+}
+
+inline void WriteJsonReasons(string &s, const vector<string> &reasons) {
+    s += "[";
+    for (size_t i = 0; i < reasons.size(); i++) {
+        if (i) s += ", ";
+        JsonQuote(s, reasons[i]);
+    }
+    s += "]";
+}
+
+inline void WriteJsonClass(string &s, MemClass cls, int64_t bound) {
+    Append(s, "\"classification\": \"", ClassName(cls), "\", \"boundBytes\": ");
+    if (cls == MemClass::Bounded) Append(s, bound);
     else s += "null";
-    s += ",\"reason\":";
-    if (st.reason.empty()) s += "null";
+}
+
+inline void WriteJsonSlot(string &s, int64_t index, const CodeGen::StackSlotInfo &st) {
+    Append(s, "{\"index\":", index, ", ");
+    WriteJsonClass(s, st.cls, st.bound);
+    s += ", \"reason\":";
+    if (st.cls == MemClass::Bounded || st.reason.empty()) s += "null";
     else JsonQuote(s, st.reason);
     s += "}";
 }
 
 }  // namespace memreport_detail
 
-inline void CodeGen::MemoryReport(FILE *out, const StackConfig &cfg) {
+inline void CodeGen::MemoryReport(FILE *out, const StackConfig &cfg, int64_t maxconworkers) {
     using namespace memreport_detail;
     auto mainstacks = ProgramStacks(MainRoots(), true);
     auto mainAbs = CollectAbsStacks(*this, [&] {
@@ -407,18 +560,25 @@ inline void CodeGen::MemoryReport(FILE *out, const StackConfig &cfg) {
         roots.push_back(nullptr);
         return roots;
     }(), mainstacks);
-    auto mainS = MakeSummary(mainAbs, globalregions, false);
+    auto mainS = MakeSummary(mainAbs, globalStackSlots);
     auto workers = WorkerEntries();
-    struct WorkerInfo { string name; FnSpec *sp; int64_t stacks; int64_t dedicated; Summary s; };
+    struct WorkerInfo { string name; int64_t stacks; Summary s; };
     vector<WorkerInfo> winfo;
+    vector<Summary *> wsums;
     int64_t workerregions = 0;
+    winfo.reserve(workers.size());
     for (auto &[name, sp] : workers) {
         auto stacks = ProgramStacks({ sp });
         auto abs = CollectAbsStacks(*this, { sp }, stacks);
-        auto s = MakeSummary(abs, thunkregions[sp], true);
-        winfo.push_back({ name, sp, stacks, thunkregions[sp], s });
-        workerregions = std::max(workerregions, stacks + thunkregions[sp]);
+        static const vector<StackSlotInfo> noDedicated;
+        auto dit = thunkStackSlots.find(sp);
+        auto s = MakeSummary(abs, dit == thunkStackSlots.end() ? noDedicated : dit->second);
+        winfo.push_back({ name, stacks, s });
+        workerregions = std::max(workerregions, stacks + s.dedicated);
     }
+    // Fill wsums only after winfo is fully built so pointers never dangle
+    // across vector reallocation.
+    for (auto &w : winfo) wsums.push_back(&w.s);
     uint64_t per = cfg.reserve + cfg.gap;
     uint64_t totalRegions = per ? cfg.budget / per : 0;
     fprintf(out, "Memory Analysis\n===============\n");
@@ -432,24 +592,38 @@ inline void CodeGen::MemoryReport(FILE *out, const StackConfig &cfg) {
                 worker ? "argument/global" : "dedicated global", (long long)s.regions);
         for (int64_t i = 0; i < (int64_t)s.stacks.size(); i++) {
             auto &st = s.stacks[(size_t)i];
-            if (st.bounded) {
-                fprintf(out, "  stack %lld: bounded, <= %s", (long long)i,
+            if (st.cls == MemClass::Bounded) {
+                fprintf(out, "  stack %lld: bounded, <= %s\n", (long long)i,
                         FmtSize((uint64_t)st.bound).c_str());
-                if (!st.reason.empty()) fprintf(out, " (%s)", st.reason.c_str());
-                fputc('\n', out);
             } else {
-                fprintf(out, "  stack %lld: unknown/unbounded (not statically proved): %s\n",
-                        (long long)i, st.reason.c_str());
+                fprintf(out, "  stack %lld: %s: %s\n", (long long)i, ClassName(st.cls),
+                        st.reason.c_str());
             }
         }
-        if (s.dedicated > 0)
-            fprintf(out, "  dedicated stacks: %lld region(s): unknown/unbounded (not "
-                         "statically proved): %s\n", (long long)s.dedicated,
-                    DedicatedReason(worker).c_str());
-        if (s.bounded)
+        if (s.dedicated > 0) {
+            auto &d = s.dedicatedInfo;
+            if (d.cls == MemClass::Bounded)
+                fprintf(out, "  dedicated stacks: %lld region(s): bounded, <= %s\n",
+                        (long long)s.dedicated, FmtSize((uint64_t)d.bound).c_str());
+            else
+                fprintf(out, "  dedicated stacks: %lld region(s): %s: %s\n",
+                        (long long)s.dedicated, ClassName(d.cls), d.reason.c_str());
+            for (size_t j = 0; j < s.dedSlots.size(); j++) {
+                auto &ds = s.dedSlots[j];
+                if (ds.cls == MemClass::Bounded)
+                    fprintf(out, "  dedicated slot %lld (region %lld): bounded, <= %s\n",
+                            (long long)j, (long long)(s.dataStacks + (int64_t)j),
+                            FmtSize((uint64_t)ds.bound).c_str());
+                else
+                    fprintf(out, "  dedicated slot %lld (region %lld): %s: %s\n",
+                            (long long)j, (long long)(s.dataStacks + (int64_t)j),
+                            ClassName(ds.cls), ds.reason.c_str());
+            }
+        }
+        if (s.cls == MemClass::Bounded) {
             fprintf(out, "  classification: bounded, <= %s\n", FmtSize((uint64_t)s.bound).c_str());
-        else {
-            fprintf(out, "  classification: unknown/unbounded (not statically proved):");
+        } else {
+            fprintf(out, "  classification: %s:", ClassName(s.cls));
             for (size_t i = 0; i < s.reasons.size(); i++)
                 fprintf(out, "%s %s", i ? ";" : "", s.reasons[i].c_str());
             fputc('\n', out);
@@ -459,7 +633,8 @@ inline void CodeGen::MemoryReport(FILE *out, const StackConfig &cfg) {
     for (auto &w : winfo) printProg(cat("Worker `", w.name, "`"), w.s, true);
     int64_t cap = 0;
     string capReason;
-    if (!CapOf(*this, cfg, workers, workerregions, cap, capReason)) {
+    bool capOk = CapOf(*this, cfg, workers, workerregions, cap, capReason);
+    if (!capOk) {
         fprintf(out, "Thread cap: none, %s\n", capReason.c_str());
     } else {
         auto mainregions = mainstacks + globalregions;
@@ -468,166 +643,147 @@ inline void CodeGen::MemoryReport(FILE *out, const StackConfig &cfg) {
                 std::min<uint64_t>(totalRegions, (uint64_t)INT64_MAX),
                 (long long)mainregions, (long long)workerregions);
     }
-    // Overall classification: main plus every worker, with the worker cap
-    // multiplying a bounded worker's bound only where the cap is finite.
-    bool overall = mainS.bounded;
-    int64_t overallBound = mainS.bounded ? mainS.bound : 0;
-    vector<string> overallReasons;
-    if (!mainS.bounded) for (auto &r : mainS.reasons) AddReason(overallReasons, r);
-    for (auto &w : winfo) {
-        if (!w.s.bounded) {
-            overall = false;
-            for (auto &r : w.s.reasons) AddReason(overallReasons, r);
-        }
+    if (maxconworkers >= 1) {
+        fprintf(out, "Concurrency contract: --max-concurrent-workers=%lld worker(s) besides main "
+                     "(workers[i].boundBytes is per single worker instance)\n",
+                (long long)maxconworkers);
+    } else if (workerregions > 0) {
+        fprintf(out, "Concurrency contract: none (GS_STACK_BUDGET caps hardware_threads() only, "
+                     "not thread_spawn; pass --max-concurrent-workers=N for a total bound)\n");
+    } else {
+        fprintf(out, "Concurrency contract: none needed (no worker holds a region)\n");
     }
-    if (overall && !winfo.empty()) {
-        if (workerregions == 0) {
-            // Every worker holds no region: its bound is zero whatever the count.
-        } else if (!capReason.empty()) {
-            overall = false;
-            AddReason(overallReasons, "worker count is not capped (" + capReason + ")");
-        } else {
-            int64_t maxW = 0;
-            for (auto &w : winfo) maxW = std::max(maxW, w.s.bound);
-            if (cap > 0 && maxW > 0 && cap > INT64_MAX / maxW) {
-                overall = false;
-                AddReason(overallReasons, "combined worker bound exceeds 64-bit range");
-            } else if (mainS.bound > INT64_MAX - cap * maxW) {
-                overall = false;
-                AddReason(overallReasons, "combined worker bound exceeds 64-bit range");
-            } else {
-                overallBound = mainS.bound + cap * maxW;
-            }
-        }
-    }
-    if (!overall) overallBound = 0;
-    if (overall)
-        fprintf(out, "Total: bounded, <= %s\n", FmtSize((uint64_t)overallBound).c_str());
+    auto overall = TotalOf(mainS, wsums, workerregions, maxconworkers);
+    if (overall.cls == MemClass::Bounded)
+        fprintf(out, "Total: bounded, <= %s\n", FmtSize((uint64_t)overall.bound).c_str());
     else {
-        fprintf(out, "Total: unknown/unbounded (not statically proved):");
-        for (size_t i = 0; i < overallReasons.size(); i++)
-            fprintf(out, "%s %s", i ? ";" : "", overallReasons[i].c_str());
+        fprintf(out, "Total: %s:", ClassName(overall.cls));
+        for (size_t i = 0; i < overall.reasons.size(); i++)
+            fprintf(out, "%s %s", i ? ";" : "", overall.reasons[i].c_str());
         fputc('\n', out);
     }
-    fprintf(out, "Note: \"unknown/unbounded\" means no finite static bound is proved, not that "
-                 "the program will run out of memory or grow without bound.\n");
+    fprintf(out, "Note: bounded = statically proven finite bound; unknown = analysis cannot "
+                 "prove a bound from available input/runtime/contract information; unbounded = "
+                 "the construct permits growth with no static upper bound. Runtime watermark "
+                 "observations are not worst-case proofs. Scope is data stacks only (native C "
+                 "stack, worker global-instance heap copy and extern C heap excluded).\n");
 }
 
-inline void CodeGen::MemoryJson(string &out, const StackConfig &cfg) {
+inline void CodeGen::MemoryJson(string &out, const StackConfig &cfg, int64_t maxconworkers) {
     using namespace memreport_detail;
     auto mainstacks = ProgramStacks(MainRoots(), true);
     auto roots = MainRoots();
     roots.push_back(nullptr);
-    auto mainS = MakeSummary(CollectAbsStacks(*this, roots, mainstacks), globalregions, false);
+    auto mainS = MakeSummary(CollectAbsStacks(*this, roots, mainstacks), globalStackSlots);
     auto workers = WorkerEntries();
-    struct WorkerInfo { string name; int64_t stacks, dedicated; Summary s; };
+    struct WorkerInfo { string name; int64_t stacks; Summary s; };
     vector<WorkerInfo> winfo;
+    vector<Summary *> wsums;
     int64_t workerregions = 0;
+    winfo.reserve(workers.size());
     for (auto &[name, sp] : workers) {
         auto stacks = ProgramStacks({ sp });
-        auto s = MakeSummary(CollectAbsStacks(*this, { sp }, stacks), thunkregions[sp], true);
-        winfo.push_back({ name, stacks, thunkregions[sp], s });
-        workerregions = std::max(workerregions, stacks + thunkregions[sp]);
+        static const vector<StackSlotInfo> noDedicated;
+        auto dit = thunkStackSlots.find(sp);
+        auto s = MakeSummary(CollectAbsStacks(*this, { sp }, stacks),
+                             dit == thunkStackSlots.end() ? noDedicated : dit->second);
+        winfo.push_back({ name, stacks, s });
+        workerregions = std::max(workerregions, stacks + s.dedicated);
     }
+    // Fill wsums only after winfo is fully built so pointers never dangle
+    // across vector reallocation.
+    for (auto &w : winfo) wsums.push_back(&w.s);
     uint64_t per = cfg.reserve + cfg.gap;
     uint64_t totalRegions = per ? cfg.budget / per : 0;
-    out += "{\n  \"version\": 1,\n  \"configuration\": {";
+    out += "{\n  \"version\": 2,\n  \"byteUnit\": \"bytes\",\n  \"configuration\": {";
     Append(out, "\"stackReserveBytes\": ", cfg.reserve, ", \"guardGapBytes\": ", cfg.gap,
            ", \"budgetBytes\": ", cfg.budget, ", \"regionsInBudget\": ", totalRegions,
            ", \"maxStacks\": ", cfg.maxstacks, "},\n");
-    auto writeProg = [&](const string &key, const Summary &s) {
-        Append(out, "  \"", key, "\": {\"dataStacks\": ", s.dataStacks,
-               ", \"dedicatedStacks\": ", s.dedicated, ", \"regions\": ", s.regions,
-               ", \"classification\": \"", s.bounded ? "bounded" : "unknown",
-               "\", \"boundBytes\": ");
-        if (s.bounded) Append(out, s.bound);
-        else out += "null";
-        out += ", \"reasons\": [";
-        for (size_t i = 0; i < s.reasons.size(); i++) {
-            if (i) out += ", ";
-            JsonQuote(out, s.reasons[i]);
+    // Writes the comma-separated fields shared by main and each workers[i]
+    // object (no outer braces). dedicatedEntries[].index is the thread
+    // program's runtime registry index (dataStacks + slot); [].slot is the
+    // 0-based position in the dedicated group (regions[index].kind is
+    // "dedicated").
+    auto writeProgFields = [&](const Summary &s) {
+        Append(out, "\"dataStacks\": ", s.dataStacks,
+               ", \"dedicatedStacks\": ", s.dedicated, ", \"regions\": ", s.regions, ", ");
+        WriteJsonClass(out, s.cls, s.bound);
+        out += ", \"reasons\": ";
+        WriteJsonReasons(out, s.reasons);
+        out += ", \"dedicated\": {";
+        auto &d = s.dedicatedInfo;
+        WriteJsonClass(out, d.cls, d.bound);
+        out += ", \"reasons\": ";
+        if (s.dedicated == 0) out += "[]";
+        else WriteJsonReasons(out, s.dedicatedReasons);
+        out += "}, \"dedicatedEntries\": [";
+        for (size_t j = 0; j < s.dedSlots.size(); j++) {
+            if (j) out += ", ";
+            const auto &ds = s.dedSlots[j];
+            Append(out, "{\"index\": ", s.dataStacks + (int64_t)j, ", \"slot\": ", (int64_t)j,
+                   ", \"classification\": \"", ClassName(ds.cls), "\", \"boundBytes\": ");
+            if (ds.cls == MemClass::Bounded) Append(out, ds.bound);
+            else out += "null";
+            out += ", \"reason\":";
+            if (ds.cls == MemClass::Bounded || ds.reason.empty()) out += "null";
+            else JsonQuote(out, ds.reason);
+            out += "}";
         }
         out += "], \"stacks\": [";
         for (size_t i = 0; i < s.stacks.size(); i++) {
             if (i) out += ", ";
             WriteJsonSlot(out, (int64_t)i, s.stacks[i]);
         }
-        out += "]}";
+        out += "]";
     };
-    writeProg("main", mainS);
-    out += ",\n  \"workers\": [";
+    out += "  \"main\": {";
+    writeProgFields(mainS);
+    out += "},\n  \"workers\": [";
     for (size_t i = 0; i < winfo.size(); i++) {
+        auto &w = winfo[i];
         if (i) out += ", ";
-        out += "\n    {";
-        Append(out, "\"name\": ");
-        JsonQuote(out, winfo[i].name);
-        Append(out, ", \"dataStacks\": ", winfo[i].stacks, ", \"dedicatedStacks\": ",
-               winfo[i].dedicated, ", \"regions\": ", winfo[i].stacks + winfo[i].dedicated,
-               ", \"classification\": \"",
-               winfo[i].s.bounded ? "bounded" : "unknown", "\", \"boundBytes\": ");
-        if (winfo[i].s.bounded) Append(out, winfo[i].s.bound);
-        else out += "null";
-        out += ", \"reasons\": [";
-        for (size_t j = 0; j < winfo[i].s.reasons.size(); j++) {
-            if (j) out += ", ";
-            JsonQuote(out, winfo[i].s.reasons[j]);
-        }
-        out += "], \"stacks\": [";
-        for (size_t j = 0; j < winfo[i].s.stacks.size(); j++) {
-            if (j) out += ", ";
-            WriteJsonSlot(out, (int64_t)j, winfo[i].s.stacks[j]);
-        }
-        out += "]}";
+        out += "\n    {\"name\": ";
+        JsonQuote(out, w.name);
+        out += ", ";
+        writeProgFields(w.s);
+        out += "}";
     }
     if (!winfo.empty()) out += "\n  ";
     out += "],\n  \"threadCap\": {";
     int64_t cap = 0;
     string capReason;
-    if (CapOf(*this, cfg, workers, workerregions, cap, capReason)) {
+    bool capOk = CapOf(*this, cfg, workers, workerregions, cap, capReason);
+    if (capOk) {
         Append(out, "\"workers\": ", cap, ", \"bounded\": true, \"reason\": null");
     } else {
         out += "\"workers\": null, \"bounded\": false, \"reason\": ";
         JsonQuote(out, capReason);
     }
-    out += "},\n  \"total\": {\"classification\": \"";
-    bool overall = mainS.bounded;
-    int64_t overallBound = mainS.bounded ? mainS.bound : 0;
-    vector<string> overallReasons;
-    if (!mainS.bounded) for (auto &r : mainS.reasons) AddReason(overallReasons, r);
-    for (auto &w : winfo)
-        if (!w.s.bounded) {
-            overall = false;
-            for (auto &r : w.s.reasons) AddReason(overallReasons, r);
-        }
-    if (overall && !winfo.empty()) {
-        if (workerregions == 0) {
-        } else if (!capReason.empty()) {
-            overall = false;
-            AddReason(overallReasons, "worker count is not capped (" + capReason + ")");
-        } else {
-            int64_t maxW = 0;
-            for (auto &w : winfo) maxW = std::max(maxW, w.s.bound);
-            if ((cap > 0 && maxW > 0 && cap > INT64_MAX / maxW) ||
-                mainS.bound > INT64_MAX - cap * maxW) {
-                overall = false;
-                AddReason(overallReasons, "combined worker bound exceeds 64-bit range");
-            } else {
-                overallBound = mainS.bound + cap * maxW;
-            }
-        }
+    out += "},\n  \"concurrency\": {";
+    if (maxconworkers >= 1) {
+        Append(out, "\"maxConcurrentWorkers\": ", maxconworkers,
+               ", \"bounded\": true, \"source\": \"--max-concurrent-workers\", \"reason\": null");
+    } else {
+        out += "\"maxConcurrentWorkers\": null, \"bounded\": false, \"source\": null, \"reason\": ";
+        JsonQuote(out, workerregions > 0
+                       ? "workers hold data stack regions without an explicit concurrency bound"
+                       : "no worker holds a region");
     }
-    if (!overall) overallBound = 0;
-    out += overall ? "bounded\", \"boundBytes\": " : "unknown\", \"boundBytes\": ";
-    if (overall) Append(out, overallBound);
-    else out += "null";
-    out += ", \"reasons\": [";
-    for (size_t i = 0; i < overallReasons.size(); i++) {
-        if (i) out += ", ";
-        JsonQuote(out, overallReasons[i]);
-    }
-    out += "]},\n  \"note\": ";
-    JsonQuote(out, "unknown/unbounded means no finite static bound is proved, not a proof that "
-                   "the program will run out of memory or grow without bound.");
+    out += "},\n  \"total\": {";
+    auto overall = TotalOf(mainS, wsums, workerregions, maxconworkers);
+    WriteJsonClass(out, overall.cls, overall.bound);
+    out += ", \"reasons\": ";
+    WriteJsonReasons(out, overall.reasons);
+    out += "},\n  \"excludes\": [\"native C stack\", "
+           "\"extern/FFI C heap allocations\", "
+           "\"worker global-instance heap copy (gs_gl) and spawn packet heap\", "
+           "\"guard pages and per-region alignment pad bytes\"],\n  \"note\": ";
+    JsonQuote(out, "bounded = statically proven finite bound; unknown = analysis cannot prove a "
+                   "bound from available input/runtime/contract information; unbounded = the "
+                   "construct permits growth with no static upper bound. Runtime watermark "
+                   "observations are not worst-case proofs. Scope is data stacks only (see "
+                   "excludes); workers[i].boundBytes bounds one worker instance's data stacks, "
+                   "while total multiplies worker bounds only with --max-concurrent-workers=N.");
     out += "\n}\n";
 }
 

@@ -761,9 +761,10 @@ string RuntimeObjectSource() {
                "   the compiler fails to link against it, missing gs_rt_start_<version>. */\n\n"
                "#define GS_SEPARATE_RUNTIME 1\n#define GS_RUNTIME_OBJECT 1\n"
                "#define GS_NEED_THREADS 1\n#define GS_RUNTIME_VERSION ", RuntimeVersion(),
-               "\n\n", RuntimeSections({ "runtime.h", "runtime_impl.h", "runtime_threads.h",
-                                          "runtime_ext.h", "runtime_os.h" }),
-               RuntimeSections({ "runtime_memstats_api.h", "runtime_memstats.h" }));
+               "\n\n", RuntimeSections({ "runtime.h", "runtime_impl.h",
+                                          "runtime_memstats_api.h", "runtime_memstats.h",
+                                          "runtime_threads.h", "runtime_ext.h", "runtime_os.h" }),
+               "#undef gs_release_regions\n");
 }
 
 // Locates the src/runtime/ directory (only needed by --gen-runtime-header):
@@ -859,8 +860,14 @@ R"(  --stats               Print what the compile did: the declarations parsed,
   --stacks              Report the data stacks the program and each worker can
                         take, and the cap that puts on hardware_threads().
   --memory-report       Report the program's data stacks and their statically
-                        derived bounded/unknown classification with reasons.
-  --memory-json         The same as JSON.
+                        derived bounded/unknown/unbounded classification with
+                        reasons.
+  --memory-json         The same as JSON (schema version 2).
+  --max-concurrent-workers N
+                        Explicit contract bound on concurrent worker instances
+                        for total.boundBytes in the memory report. Without it,
+                        total is unknown when workers hold regions (thread_spawn
+                        is not limited by GS_STACK_BUDGET).
   --no-bce              Keep every bounds check.
   --bce-lines           Report bounds checks and loop independence by line.
   --simd level[+]       The instruction set a build's simd for loops and simd
@@ -1702,6 +1709,7 @@ int Main(int argc, char **argv) {
     auto noelide = false;
     auto stacks = false;
     auto memoryreport = false, memoryjson = false;
+    int64_t maxconworkers = -1;
     auto stats = false;
     auto forcejit = false, standalone = false, shared = false;
     size_t splitn = 1;    // Compile generated C in up to this many parallel units.
@@ -1745,6 +1753,19 @@ int Main(int argc, char **argv) {
         else if (arg == "--stacks") stacks = true;
         else if (arg == "--memory-report") memoryreport = true;
         else if (arg == "--memory-json") memoryjson = true;
+        else if (arg == "--max-concurrent-workers") {
+            if (i + 1 >= argc) {
+                fprintf(stderr, "--max-concurrent-workers takes a positive integer >= 1\n");
+                return 1;
+            }
+            string_view v = argv[++i];
+            auto [end, ec] = std::from_chars(v.data(), v.data() + v.size(), maxconworkers);
+            if (ec != std::errc() || end != v.data() + v.size() || maxconworkers < 1) {
+                fprintf(stderr, "--max-concurrent-workers takes a positive integer >= 1, not %s\n",
+                        argv[i]);
+                return 1;
+            }
+        }
         else if (arg == "--stack-reserve" && i + 1 < argc) {
             uint64_t size;
             // A whole page at least, 64 KB being the largest a platform
@@ -2266,10 +2287,11 @@ int Main(int argc, char **argv) {
         for (auto &rf : runtime_files)
             if (string_view(rf.name) == "runtime_ext.h") runtime_ext_text = rf.text;
         auto stackcfg = StackConfigOf(cdefines);
-        auto stackwm = ConfigOn(cdefines, "GS_STACK_WATERMARK");
+        auto stackwmjson = ConfigOn(cdefines, "GS_STACK_WATERMARK_JSON");
+        auto stackwm = ConfigOn(cdefines, "GS_STACK_WATERMARK") || stackwmjson;
         CodeGen cg(ast, runtime_ext_text, norfcheck, library, shared,
                    stackcfg.maxstacks, noelide, debuginfo, splitn > 1, simdreport, checkonly,
-                   reports || bce.ClaimsNoAbort(), stackwm);
+                   reports || bce.ClaimsNoAbort(), stackwm, stackwmjson);
         if (checkonly) return 0;
         bce.RefuseAborts(cg.abortsites);
         if (!bce.claimfails.empty()) throw bce.ClaimError();
@@ -2282,10 +2304,10 @@ int Main(int argc, char **argv) {
                 fputs(ClaimsSince(report, earlier, optlevel).Text().c_str(), claims ? stderr : claimsout);
         }
         if (stacks) cg.StackReport(msgs, stackcfg);
-        if (memoryreport) cg.MemoryReport(msgs, stackcfg);
+        if (memoryreport) cg.MemoryReport(msgs, stackcfg, maxconworkers);
         if (memoryjson) {
             string s;
-            cg.MemoryJson(s, stackcfg);
+            cg.MemoryJson(s, stackcfg, maxconworkers);
             fputs(s.c_str(), claimsout);
         }
         // The packages whose native parts the program needs, which a JIT
@@ -2334,8 +2356,10 @@ int Main(int argc, char **argv) {
                        cg.head, RuntimeSections({ "runtime_ext.h" }), incsec, cg.result);
             else
                 Append(out, RuntimeSections({ "runtime.h" }), lanes,
-                       RuntimeSections({ "runtime_impl.h", "runtime_threads.h" }),
+                       RuntimeSections({ "runtime_impl.h" }),
                        stackwm ? RuntimeSections({ "runtime_memstats.h" }) : string(),
+                       RuntimeSections({ "runtime_threads.h" }),
+                       stackwm ? "#undef gs_release_regions\n" : string(),
                        cg.head, RuntimeSections({ "runtime_ext.h", "runtime_os.h" }), incsec,
                        cg.result);
             if (embedded)

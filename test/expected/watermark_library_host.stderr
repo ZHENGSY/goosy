@@ -1,0 +1,3 @@
+goose stack watermark json: {"version":1,"recordType":"snapshot"
+goose stack watermark json: {"version":1,"recordType":"exit"
+"kind":"dedicated"

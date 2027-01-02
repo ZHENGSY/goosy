@@ -1,0 +1,2 @@
+goose stack watermark: main: program_peak_live_memory 32768 bytes, live_now 0 bytes across thread programs
+goose stack watermark: main: stack 0: region_high_watermark 32768 bytes

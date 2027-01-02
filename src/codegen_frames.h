@@ -1235,13 +1235,20 @@ inline void CodeGen::EmitAbandons(const CScope &s, int to, const string &valstk,
 // included, which a recursive cycle's scratch locals rely on (§7.8).
 // Returns the stack expression; the caller emits `uint8_t *base = X->top;`
 // and registers it via SaveBase.
-inline string CodeGen::AllocStk(bool forlocal, TypeExpr *t, const char *why) {
+inline string CodeGen::AllocStk(bool forlocal, TypeExpr *t, const char *why, int cls) {
     auto k = stknext++;
     stkmax = std::max(stkmax, stknext);
     if (forlocal)
         for (auto i = (int)cscopes.size() - 1; i >= 0 && cscopes[i].kind == SC_STMT; i--)
             cscopes[i].stkbase = std::max(cscopes[i].stkbase, stknext);
-    NoteStackSlot(t, k, why);
+    if (cls >= 0) {
+        StackSlotInfo info;
+        info.cls = (MemClass)cls;
+        info.reason = why ? why : "";
+        NoteStackSlot(curspec, k, info);
+    } else {
+        NoteStackSlot(t, k, why);
+    }
     return SpIdx(k);
 }
 

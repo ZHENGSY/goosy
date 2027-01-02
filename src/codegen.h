@@ -94,6 +94,14 @@ struct RelFacts {
     bool apart = false;
 };
 
+// Compile-time static-bound classification (codegen_stacks.h):
+//   Bounded   - a finite bound is proven from statically known capacities.
+//   Unknown   - the analysis cannot prove a bound from the available
+//               input/runtime/contract information.
+//   Unbounded - the language construct explicitly permits growth with no
+//               static upper bound (unless some analysis proves one).
+enum class MemClass { Bounded, Unknown, Unbounded };
+
 struct CodeGen {
     Ast &ast;
 
@@ -676,17 +684,24 @@ struct CodeGen {
     // GS_STACK_WATERMARK: the runtime watermark hooks are enabled, so emitted
     // stack-top changes call gs_wm_touch (runtime_memstats.h). Off by default:
     // no hook is emitted and no stack-top accounting changes.
+    // GS_STACK_WATERMARK_JSON selects the machine-readable report function.
     bool stackwatermark = false;
+    bool stackwatermarkjson = false;
     // What each emitted function's own indexed stack slot can hold, for the
-    // opt-in compile-time memory report (codegen_stacks.h). A slot is bounded
-    // only when every recorded use of it is a constant-size fixed/limited value;
-    // anything dynamic or unclassified is unknown (not statically proved).
+    // opt-in compile-time memory report (codegen_stacks.h). All recorded uses
+    // of a slot are merged: bounded only when every use is bounded (the maximum
+    // bound), otherwise unbounded if any use is explicitly growable/resizable,
+    // else unknown.
     struct StackSlotInfo {
-        bool bounded = false;
+        MemClass cls = MemClass::Unknown;
         int64_t bound = 0;
         string reason;
     };
     unordered_map<FnSpec *, map<int, StackSlotInfo>> stackslots;
+    // Dedicated global/worker stacks outside the indexed block, recorded in
+    // the same order their regions are registered (for the memory report).
+    vector<StackSlotInfo> globalStackSlots;
+    unordered_map<FnSpec *, vector<StackSlotInfo>> thunkStackSlots;
     StackSlotInfo ClassifyStackType(TypeExpr *t, const char *why);
     void NoteStackSlot(FnSpec *sp, int k, const StackSlotInfo &info);
     void NoteStackSlot(TypeExpr *t, int k, const char *why = nullptr) {
@@ -706,8 +721,12 @@ struct CodeGen {
         int64_t maxstacks;
     };
     void StackReport(FILE *out, const StackConfig &cfg);
-    void MemoryReport(FILE *out, const StackConfig &cfg);
-    void MemoryJson(string &out, const StackConfig &cfg);
+    // maxconworkers < 1 means no explicit concurrency contract was given
+    // (--max-concurrent-workers=N); without one, total is unknown whenever
+    // any worker holds regions because GS_STACK_BUDGET caps only
+    // hardware_threads(), not thread_spawn.
+    void MemoryReport(FILE *out, const StackConfig &cfg, int64_t maxconworkers = -1);
+    void MemoryJson(string &out, const StackConfig &cfg, int64_t maxconworkers = -1);
 
     // Long-distance return targets (§7.9): id, per-ret TLS channels. The C
     // spells an id only as what gs_rf is compared with or set to and in its
@@ -1129,7 +1148,8 @@ struct CodeGen {
     };
     void RegisterDefer(Defer *d);
     void EmitDeferBody(Defer *d);
-    string AllocStk(bool forlocal, TypeExpr *t = nullptr, const char *why = nullptr);
+    string AllocStk(bool forlocal, TypeExpr *t = nullptr, const char *why = nullptr,
+                    int cls = -1);
     void SaveBase(bool forlocal, const string &stk, const string &basevar);
 
     // Globals keep their names for the whole run; locals are named per
@@ -2059,10 +2079,12 @@ struct CodeGen {
             bool _norfcheck = false, bool _library = false, bool _sharedlibrary = false,
             int64_t _maxstacks = 0, bool _noelide = false, bool _linedirs = false,
             bool _splitbuild = false, bool _spmdreport = false, bool checkonly = false,
-            bool _reportaborts = false, bool _stackwatermark = false)
+            bool _reportaborts = false, bool _stackwatermark = false,
+            bool _stackwatermarkjson = false)
         : ast(_ast), library(_library), sharedlibrary(_sharedlibrary),
           norfcheck(_norfcheck), noelide(_noelide), splitbuild(_splitbuild),
-          linedirs(_linedirs), maxstacks(_maxstacks), stackwatermark(_stackwatermark) {
+          linedirs(_linedirs), maxstacks(_maxstacks), stackwatermark(_stackwatermark),
+          stackwatermarkjson(_stackwatermarkjson) {
         if (auto e = getenv("GOOSE_SPMD")) spmdon = *e != '0';
         spmdreport = _spmdreport;
         reportaborts = _reportaborts;

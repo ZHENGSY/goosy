@@ -1343,6 +1343,14 @@ inline string CodeGen::EnsureThreadThunk(FnSpec *sp) {
 inline void CodeGen::EmitThreadThunk(FnSpec *sp, int64_t stacks) {
     auto name = thunks[sp];
     auto &ki = sinfo[sp];
+    auto &wslots = thunkStackSlots[sp];
+    wslots.clear();
+    auto note = [&](TypeExpr *t, const string &ctx) {
+        auto info = ClassifyStackType(t, nullptr);
+        if (info.cls != MemClass::Bounded && !info.reason.empty())
+            info.reason = ctx + ": " + info.reason;
+        wslots.push_back(info);
+    };
     string b;
     Append(b, FnLinkage(), "void ", name, "(uint8_t *p) {\n    gs_stack_block(", stacks, ");\n",
            stackwatermark ? "    gs_wm_register();\n" : "",
@@ -1355,6 +1363,7 @@ inline void CodeGen::EmitThreadThunk(FnSpec *sp, int64_t stacks) {
             EmitCoreTypes();
             auto a = cat("a", i), stk = cat(a, "_stk");
             regions++;
+            note(pt, "dedicated worker argument stack");
             Append(b, "    gs_stack ", stk, "; gs_stack_init(&", stk, ");\n",
                    stackwatermark ? "    gs_wm_register();\n" : "",
                    "    ", RzCT(pt), " ", a, ";\n",
@@ -1405,6 +1414,7 @@ inline void CodeGen::EmitThreadThunk(FnSpec *sp, int64_t stacks) {
         if (IsResz(d->type)) {
             auto stk = gstks[d];
             regions++;
+            note(d->type, "dedicated worker global stack");
             Append(b, "        gs_stack_init(", stk, ");\n",
                    stackwatermark ? "        gs_wm_register();\n" : "");
             if (IsFrameObj(d->type)) {
@@ -1424,6 +1434,12 @@ inline void CodeGen::EmitThreadThunk(FnSpec *sp, int64_t stacks) {
                 auto esz = FixedSize(d->type->arr->sub);
                 auto flsz = FlEntrySize(d);
                 regions++;
+                {
+                    StackSlotInfo fl;
+                    fl.cls = MemClass::Unbounded;
+                    fl.reason = "dedicated worker global stack: reusable pool freelist can grow with its pool";
+                    wslots.push_back(fl);
+                }
                 Append(b, "        int64_t cnt = *(gs_i64 *)img, ebytes = cnt * ", esz, ";\n",
                        "        ", gn, ".base = ", stk, "->top;\n",
                        "        ", gn, ".len = cnt;\n",
@@ -1448,6 +1464,7 @@ inline void CodeGen::EmitThreadThunk(FnSpec *sp, int64_t stacks) {
         } else if (IsBytesT(d->type)) {
             auto stk = gstks[d];
             regions++;
+            note(d->type, "dedicated worker global stack");
             Append(b, "        gs_stack_init(", stk, ");\n",
                    stackwatermark ? "        gs_wm_register();\n" : "",
                    "        ", gn, " = ", stk, "->top;\n",
@@ -1462,9 +1479,12 @@ inline void CodeGen::EmitThreadThunk(FnSpec *sp, int64_t stacks) {
     string argstr;
     for (size_t i = 0; i < args.size(); i++) Append(argstr, i ? ", " : "", args[i]);
     Append(b, "    ", ki.cname, "(", argstr, ");\n",
-           stackwatermark ? "    gs_wm_report();\n    gs_wm_leave();\n" : "", "}\n\n");
+           stackwatermark ? (stackwatermarkjson ? "    gs_wm_report_json();\n"
+                                                 : "    gs_wm_report();\n") : "",
+           stackwatermark ? "    gs_wm_leave();\n" : "", "}\n\n");
     code += b;
     thunkregions[sp] = regions;
+    assert((int64_t)wslots.size() == regions);
 }
 
 // ------------------------------------------------------------------

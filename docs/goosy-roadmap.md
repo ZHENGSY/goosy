@@ -406,19 +406,32 @@ and [`goosy-design-boundaries-zh.md`](goosy-design-boundaries-zh.md).
 Goose computes the structural bound (how many data stacks can be live at
 once) statically; capacity bounds and physical-memory bounds depend on input,
 control flow, platform commit policy, and concurrency. Goosy does **not**
-promise bounded memory for every program. The proposed opt-in direction, in
-order, is:
+promise bounded memory for every program. The opt-in direction, in order, is:
 
-1. an opt-in compile-time memory report that classifies each data stack as
-   bounded or unknown/unbounded with reasons (no codegen or ABI change);
-2. opt-in runtime watermark/peak observation built on existing bump pointers
-   and `--stacks`/`trim_memory` diagnostics (off by default);
-3. only later, after separate design review, an opt-in bounded execution mode
-   with budget checks at page/chunk granularity.
+1. **M-MEM-1 (Implemented):** opt-in compile-time memory report
+   (`--memory-report` / `--memory-json` schema v2) with strict
+   `bounded`/`unknown`/`unbounded` classification and reasons (no codegen or
+   ABI change), plus opt-in runtime watermark observation
+   (`-DGS_STACK_WATERMARK=1` text / `-DGS_STACK_WATERMARK_JSON=1`) separating
+   `region_high_watermark` from simultaneous `M(t)`/`program_peak_live_memory`,
+   with static-dynamic cross-validation fixtures. Off by default; schema and
+   metric definitions are in [`goosy-memory-report-schema.md`](goosy-memory-report-schema.md).
+2. **M-MEM-2 (Partially implemented; remaining tooling arranged):**
+   machine-readable watermark JSON and cross-validation checks are implemented;
+   remaining is a `tools/memreport.py` workflow correlating static reports with
+   observed high-water/peak and supporting CI gates (for example requiring
+   bounded main stacks or checking an observed peak against a supplied budget).
+   Tooling only; no default codegen hooks.
+3. **M-MEM-3 (Proposed / design-gated):** only after M-MEM-2 proves useful, an
+   opt-in bounded execution mode with budget checks at page/chunk granularity
+   and distinct failure semantics (never the default).
+4. **Research:** input constraints and symbolic resource complexity
+   (`M = f(I, C, T)`), starting with single-data-structure bounds.
 
-Recoverable OOM in the default mode and a general static guarantee that every
-program is bounded are **not** goals: they conflict with the bump-pointer
-no-capacity-check model, abort semantics, and the zero-runtime-cost invariant.
+Recoverable OOM in the default mode, memory budgets as `uses`/effect-row
+syntax, and a general static guarantee that every program is bounded are
+**not** goals: they conflict with the bump-pointer no-capacity-check model,
+abort semantics, and the zero-runtime-cost invariant.
 
 ## Deferred and non-goals
 

@@ -847,7 +847,9 @@ inline Dst CodeGen::DeclStackLocal(VarDef *d, bool forlocal) {
     if (own) SaveBase(forlocal, stk, cat(name, ".base"));
     if (d->reusable) {
         // Companion freelist: free slot indices on their own stack.
-        auto flstk = AllocStk(forlocal, nullptr, "reusable pool freelist; capacity not statically proved");
+        auto flstk = AllocStk(forlocal, nullptr,
+                              "reusable pool freelist; its pool can grow without a static upper bound",
+                              (int)MemClass::Unbounded);
         auto fln = Unique2(cat(name, "_fl"));
         L("gs_rhdr ", fln, " = { ", Top(flstk), ", 0 };");
         SaveBase(forlocal, flstk, cat(fln, ".base"));

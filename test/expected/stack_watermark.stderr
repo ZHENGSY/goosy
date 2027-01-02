@@ -1,3 +1,3 @@
-goose stack watermark: main: M_now
-M_peak
-goose stack watermark: main: stack 0: high-water
+goose stack watermark: main: program_peak_live_memory
+live_now
+goose stack watermark: main: stack 0: region_high_watermark

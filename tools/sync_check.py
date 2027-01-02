@@ -147,51 +147,211 @@ def main() -> int:
 
     # Opt-in memory report and watermark checks.
     print("== memory reporting ==")
+    note_head = "bounded = statically proven finite bound"
+    mem_ok = True
     for name in ("52_goosy_capabilities_uses.goose", "67_goosy_showcase.goose",
                  "65_goosy_thread_capability.goose"):
         src = ROOT / "samples" / name
         p = run([exe, "check", "--memory-report", str(src)], timeout=120)
         text = p.stdout + p.stderr
-        if p.returncode != 0 or "Memory Analysis" not in text or \
-                "Note: \"unknown/unbounded\" means no finite static bound is proved" not in text:
+        if p.returncode != 0 or "Memory Analysis" not in text or note_head not in text or \
+                "unknown/unbounded" in text:
             fail(f"memory-report {name}", text)
+            mem_ok = False
             break
         p = run([exe, "check", "--memory-json", str(src)], timeout=120)
         try:
             report = json.loads(p.stdout) if p.returncode == 0 else None
         except ValueError:
             report = None
-        if not report or report.get("version") != 1 or "main" not in report or \
-                "workers" not in report or "total" not in report:
+        if not report or report.get("version") != 2 or report.get("byteUnit") != "bytes" or \
+                "main" not in report or "workers" not in report or "total" not in report or \
+                note_head not in report.get("note", ""):
             fail(f"memory-json {name}", p.stdout + p.stderr)
+            mem_ok = False
             break
+
+    # Strict three-state classification fixture (bounded, unknown, unbounded).
+    states = ROOT / "test" / "runtime" / "memory_states.goose"
+    p = run([exe, "check", "--memory-json", str(states)], timeout=120)
+    try:
+        report = json.loads(p.stdout) if p.returncode == 0 else None
+    except ValueError:
+        report = None
+    stacks = report and report.get("main", {}).get("stacks", [])
+    if (not report or report.get("version") != 2
+            or [s.get("classification") for s in stacks[:4]]
+            != ["bounded", "unknown", "unknown", "unbounded"]
+            or report["main"].get("boundBytes") is not None
+            or report["total"].get("classification") != "unbounded"
+            or len(report["total"].get("reasons", [])) < 3):
+        fail("memory classification three states", p.stdout + p.stderr)
+        mem_ok = False
     else:
-        with tempfile.TemporaryDirectory(prefix="goosy_mem_") as td:
-            source = Path(td) / "bounds.goose"
-            source.write_text(
-                "fn consume(x: u8[:]) -> i64 { return x.len; }\n"
-                "fn main() {\n"
-                "    var fixed: u8[8192] = default<u8[8192]>();\n"
-                "    var dyn: u8[>..] = [1];\n"
-                "    fixed[0] = (consume(fixed[..]) + dyn.len) as u8;\n"
-                "}\n")
-            p = run([exe, "check", "--memory-json", str(source)], timeout=120)
-            try:
-                report = json.loads(p.stdout) if p.returncode == 0 else None
-            except ValueError:
-                report = None
-            stacks = report and report.get("main", {}).get("stacks", [])
-            if not stacks or stacks[0].get("classification") != "bounded" or \
-                    stacks[0].get("boundBytes") != 8192 or \
-                    len(stacks) < 2 or stacks[1].get("classification") != "unknown" or \
-                    not stacks[1].get("reason"):
-                fail("memory classification", p.stdout + p.stderr)
-            else:
-                p = run([exe, "run", "-DGS_STACK_WATERMARK=1", str(source)], timeout=120)
-                if p.returncode != 0 or "M_peak" not in p.stderr:
-                    fail("stack watermark run", p.stdout + p.stderr)
-                else:
-                    print("ok memory report / watermark")
+        p = run([exe, "run", "-DGS_STACK_WATERMARK_JSON=1", str(states)], timeout=120)
+        recs = []
+        bad = p.returncode != 0
+        for line in p.stderr.splitlines():
+            if line.startswith("goose stack watermark json: "):
+                try:
+                    recs.append(json.loads(line[len("goose stack watermark json: "):]))
+                except ValueError:
+                    bad = True
+        if bad or not any(r.get("thread") == "main" for r in recs):
+            fail("memory watermark json states", p.stdout + p.stderr)
+            mem_ok = False
+
+    # Static/runtime cross-validation: observed per-region high-water and
+    # program peak must never exceed a statically proven bound, and a failure
+    # to parse either report fails the check.
+    def wm_records(text):
+        out = []
+        for line in text.splitlines():
+            if line.startswith("goose stack watermark json: "):
+                try:
+                    out.append(json.loads(line[len("goose stack watermark json: "):]))
+                except ValueError:
+                    return None
+        return out
+
+    def cross_validate(stem, worker):
+        f = ROOT / "test" / "runtime" / f"{stem}.goose"
+        p = run([exe, "check", "--memory-json", str(f)], timeout=120)
+        try:
+            rep = json.loads(p.stdout) if p.returncode == 0 else None
+        except ValueError:
+            rep = None
+        if not rep or rep.get("version") != 2:
+            return f"memory-json failed for {stem}", p.stdout + p.stderr
+        if not worker:
+            p = run([exe, "run", "-DGS_STACK_WATERMARK_JSON=1", str(f)], timeout=120)
+            recs = wm_records(p.stderr) if p.returncode == 0 else None
+            detail = p.stdout + p.stderr
+        else:
+            with tempfile.TemporaryDirectory(prefix="goosy_memx_") as td:
+                out_exe = Path(td) / ("memx" + (".exe" if os.name == "nt" else ""))
+                p = run([exe, "build", "-DGS_STACK_WATERMARK_JSON=1", "-o", str(out_exe),
+                         str(f)], timeout=180)
+                if p.returncode != 0:
+                    return f"watermark worker build {stem}", p.stdout + p.stderr
+                p = run([str(out_exe)], timeout=120)
+                recs = wm_records(p.stderr) if p.returncode == 0 else None
+                detail = p.stdout + p.stderr
+        if recs is None or not recs:
+            return f"watermark json {stem}", detail
+        main = rep.get("main", {})
+        total = rep.get("total", {})
+        if not worker:
+            if main.get("classification") != "bounded" or total.get("classification") != "bounded":
+                return f"not statically bounded {stem}", json.dumps(rep)
+            rec = next((r for r in recs if r.get("thread") == "main"), None)
+            if rec is None or len(rec.get("regions", [])) != main.get("regions"):
+                return f"main region count {stem}", detail + json.dumps(rec)
+            for st in main.get("stacks", []):
+                if st.get("classification") != "bounded":
+                    return f"unbounded main stack {stem}", json.dumps(st)
+                obs = next((rg for rg in rec["regions"] if rg.get("index") == st.get("index")),
+                           None)
+                if obs is None or \
+                        obs.get("regionHighWatermarkBytes", 1 << 62) > st["boundBytes"]:
+                    return f"high-water exceeds bound {stem} stack {st.get('index')}", \
+                        detail + json.dumps(obs)
+            for r in recs:
+                if r.get("programPeakLiveMemoryBytes", 1 << 62) > total["boundBytes"]:
+                    return f"peak exceeds total bound {stem}", detail + json.dumps(r)
+        else:
+            ws = rep.get("workers", [])
+            wrecs = [r for r in recs if r.get("thread") != "main"]
+            if len(ws) != 1 or len(wrecs) != 1 or ws[0].get("classification") != "bounded":
+                return f"worker static bound {stem}", json.dumps(rep)
+            for st in ws[0].get("stacks", []):
+                if st.get("classification") != "bounded":
+                    return f"unbounded worker stack {stem}", json.dumps(st)
+                obs = next((rg for rg in wrecs[0].get("regions", [])
+                            if rg.get("index") == st.get("index")), None)
+                if obs is None or \
+                        obs.get("regionHighWatermarkBytes", 1 << 62) > st["boundBytes"]:
+                    return f"worker high-water exceeds bound {stem}", detail + json.dumps(obs)
+            if total.get("boundBytes") is not None:
+                for r in recs:
+                    if r.get("programPeakLiveMemoryBytes", 1 << 62) > total["boundBytes"]:
+                        return f"peak exceeds total bound {stem}", detail + json.dumps(r)
+        return None
+
+    if mem_ok:
+        for stem, worker in (("memory_reuse_sequential", False),
+                             ("memory_nested_calls", False),
+                             ("memory_branch_capacity", False),
+                             ("memory_bounded_loop", False),
+                             ("memory_worker_bounds", True)):
+            bad = cross_validate(stem, worker)
+            if bad:
+                fail(bad[0], bad[1])
+                mem_ok = False
+                break
+    if mem_ok:
+        # Multi-worker summaries (regression for winfo reallocation UAF), dedicated
+        # entry registry indices, explicit concurrency contract flag and its validation.
+        mw = ROOT / "test" / "runtime" / "memory_multi_workers.goose"
+        p = run([exe, "check", "--memory-json", str(mw)], timeout=120)
+        try:
+            mrep = json.loads(p.stdout) if p.returncode == 0 else None
+        except ValueError:
+            mrep = None
+        ws = mrep.get("workers", []) if mrep else []
+        if (not mrep or p.stderr or [w.get("name") for w in ws] != ["alpha", "beta", "gamma"]
+                or [w.get("boundBytes") for w in ws] != [8192, 16384, 32768]
+                or mrep.get("concurrency", {}).get("bounded") is not False
+                or mrep.get("total", {}).get("classification") == "bounded"):
+            fail("memory multi-worker static bounds", p.stdout + p.stderr)
+            mem_ok = False
+        p8 = run([exe, "check", "--memory-json", "--max-concurrent-workers", "8", str(mw)], timeout=120)
+        try:
+            r8 = json.loads(p8.stdout) if p8.returncode == 0 else None
+        except ValueError:
+            r8 = None
+        if not r8 or r8.get("concurrency") != {
+                "maxConcurrentWorkers": 8, "bounded": True,
+                "source": "--max-concurrent-workers", "reason": None}:
+            fail("memory --max-concurrent-workers 8", p8.stdout + p8.stderr)
+            mem_ok = False
+        for badval in ("0", "-1", "abc", "9223372036854775808"):
+            pb = run([exe, "check", "--memory-json", "--max-concurrent-workers", badval, str(mw)], timeout=120)
+            if pb.returncode != 1 or "--max-concurrent-workers" not in pb.stderr:
+                fail(f"memory bad --max-concurrent-workers {badval}", pb.stdout + pb.stderr)
+                mem_ok = False
+                break
+        if mem_ok:
+            with tempfile.TemporaryDirectory(prefix="goosy_memmw_") as td:
+                out_exe = Path(td) / ("mw" + (".exe" if os.name == "nt" else ""))
+                pb = run([exe, "build", "-DGS_STACK_WATERMARK_JSON=1", "-o", str(out_exe), str(mw)], timeout=180)
+                pr = run([str(out_exe)], timeout=120) if pb.returncode == 0 else pb
+                recs = wm_records(pr.stderr) if pr.returncode == 0 else None
+                wrecs = [r for r in (recs or []) if r.get("thread") != "main"] if recs else []
+                mrecs = [r for r in (recs or []) if r.get("thread") == "main"] if recs else []
+                ok_mw = (recs is not None and len(wrecs) == 3 and len(mrecs) == 1
+                         and sorted(r["regions"][0]["regionHighWatermarkBytes"] for r in wrecs)
+                         == [8192, 16384, 32768]
+                         and all(r["regions"][0]["kind"] == "indexed" and r.get("recordType") == "exit"
+                                 for r in wrecs))
+                if not ok_mw:
+                    fail("memory multi-worker watermark records", pr.stdout + pr.stderr)
+                    mem_ok = False
+
+        dg = ROOT / "test" / "runtime" / "memory_dedicated_globals.goose"
+        pdg = run([exe, "check", "--memory-json", str(dg)], timeout=120)
+        try:
+            drep = json.loads(pdg.stdout) if pdg.returncode == 0 else None
+        except ValueError:
+            drep = None
+        dmain = (drep or {}).get("main", {})
+        ded_entries = dmain.get("dedicatedEntries", [])
+        if not drep or [e.get("index") for e in ded_entries] != list(range(
+                dmain.get("dataStacks", 0), dmain.get("dataStacks", 0) + len(ded_entries))):
+            fail("memory dedicatedEntries indices", pdg.stdout + pdg.stderr)
+            mem_ok = False
+    if mem_ok:
+        print("ok memory report / watermark / cross-validation")
     # Claims / capaudit smoke checks.
     print("== claims / capaudit ==")
     sample46 = ROOT / "samples" / "46_goosy_capability_patterns.goose"

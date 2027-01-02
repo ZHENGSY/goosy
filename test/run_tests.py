@@ -2042,26 +2042,34 @@ def main():
         r"^worker `worker`: 0 data stacks \+ 0 argument and global stacks = 0 regions$",
         r"^thread cap: none, no worker holds a region$",
     ])
-    # The opt-in compile-time memory report (--memory-report / --memory-json):
-    # a large fixed array's slot is bounded with its constant capacity, a
-    # growable array's slot is unknown (not statically proved) with a reason,
-    # and the JSON carries the same classification.
+    # The opt-in compile-time memory report (--memory-report / --memory-json)
+    # with strict three-state classification: bounded (fixed/static-limited),
+    # unknown (runtime-capacity/variable-length), unbounded (growable).
+    # The JSON carries schema version 2 and the same classifications.
     def memory_report():
         source = gendir / "memory_report.goose"
         source.write_text(
             "fn consume(x: u8[:]) -> i64 { return x.len; }\n"
             "fn main() {\n"
             "    var fixed: u8[8192] = default<u8[8192]>();\n"
+            "    var lim: u8[..] = [1, 2];\n"
+            "    var vararr: u8[] = [1, 2, 3];\n"
             "    var dyn: u8[>..] = [1];\n"
             "    fixed[0] = (consume(fixed[..]) + dyn.len) as u8;\n"
             "}\n")
         code, out, err = r.goose("check", "--memory-report", source)
         report = out + err
-        if code != 0 or "Memory Analysis" not in report or \
-                "stack 0: bounded, <= 8 KB" not in report or \
-                "stack 1: unknown/unbounded (not statically proved): growable array" not in report or \
-                "Total: unknown/unbounded (not statically proved)" not in report or \
-                "Note: \"unknown/unbounded\" means no finite static bound is proved" not in report:
+        good = (code == 0 and "Memory Analysis" in report and
+                "stack 0: bounded, <= 8 KB" in report and
+                "stack 1: unknown: limited array with runtime capacity" in report and
+                "stack 2: unknown: variable-length array" in report and
+                "stack 3: unbounded: growable array" in report and
+                "Total: unbounded:" in report and
+                "Note: bounded = statically proven finite bound; unknown = analysis cannot "
+                "prove a bound from available input/runtime/contract information; unbounded = "
+                "the construct permits growth with no static upper bound." in report and
+                "unknown/unbounded" not in report)
+        if not good:
             r.fail("memory-report", report)
         else:
             r.ok("memory-report")
@@ -2071,16 +2079,230 @@ def main():
         except ValueError:
             report = None
         stacks = report and report.get("main", {}).get("stacks", [])
-        if not report or report.get("version") != 1 or \
-                report["main"].get("classification") != "unknown" or \
-                len(stacks) < 2 or stacks[0].get("classification") != "bounded" or \
-                stacks[0].get("boundBytes") != 8192 or \
-                stacks[1].get("classification") != "unknown" or \
-                not stacks[1].get("reason") or \
-                "unknown/unbounded means no finite static bound is proved" not in report.get("note", ""):
+        classes = [st.get("classification") for st in stacks]
+        good = (code == 0 and report and report.get("version") == 2 and
+                report.get("byteUnit") == "bytes" and
+                report["main"].get("classification") == "unbounded" and
+                report["main"].get("boundBytes") is None and
+                classes[:4] == ["bounded", "unknown", "unknown", "unbounded"] and
+                stacks[0].get("boundBytes") == 8192 and
+                stacks[1].get("boundBytes") is None and stacks[1].get("reason") and
+                stacks[3].get("reason") and
+                report["main"].get("dedicated", {}).get("classification") == "bounded" and
+                report["main"]["dedicated"].get("boundBytes") == 0 and
+                report.get("total", {}).get("classification") == "unbounded" and
+                report["total"].get("boundBytes") is None and
+                len(report.get("total", {}).get("reasons", [])) >= 3 and
+                "bounded = statically proven finite bound" in report.get("note", "") and
+                "unknown/unbounded" not in report.get("note", ""))
+        if not good:
             r.fail("memory-json", out + err)
         else:
             r.ok("memory-json")
+
+        # Cross-validate compile-time bounds against opt-in runtime watermarks
+        # for the static fixtures: every statically bounded main/worker stack
+        # must have observed region_high_watermark <= boundBytes, and a
+        # statically bounded total must have program_peak_live_memory <= it.
+        wmp = "goose stack watermark json: "
+        def wm_records(text):
+            out = []
+            for line in text.splitlines():
+                if line.startswith(wmp):
+                    try:
+                        out.append(json.loads(line[len(wmp):]))
+                    except ValueError:
+                        return None
+            return out
+
+        pathfix = HERE / "runtime"
+        def prog_shape_ok(s):
+            if s.get("regions") != s.get("dataStacks", 0) + s.get("dedicatedStacks", 0):
+                return False
+            stacks = s.get("stacks", [])
+            ded = s.get("dedicatedEntries", [])
+            if len(stacks) != s.get("dataStacks") or len(ded) != s.get("dedicatedStacks"):
+                return False
+            if [x.get("index") for x in stacks] != list(range(s["dataStacks"])):
+                return False
+            for j, e in enumerate(ded):
+                if e.get("slot") != j or e.get("index") != s["dataStacks"] + j:
+                    return False
+            return True
+
+        def kind_and_bound_ok(prog, regions):
+            if len(regions) != prog.get("regions"):
+                return False
+            for st in prog.get("stacks", []):
+                rg = regions[st["index"]]
+                if rg.get("kind") != "indexed":
+                    return False
+                if st.get("classification") == "bounded":
+                    if rg.get("regionHighWatermarkBytes", 1 << 62) > st["boundBytes"]:
+                        return False
+            for e in prog.get("dedicatedEntries", []):
+                rg = regions[e["index"]]
+                if rg.get("kind") != "dedicated":
+                    return False
+                if e.get("classification") == "bounded":
+                    if rg.get("regionHighWatermarkBytes", 1 << 62) > e["boundBytes"]:
+                        return False
+            return True
+
+        def cross_validate(stem, worker=False, maxconworkers=None, require_program_bounded=None):
+            f = pathfix / f"{stem}.goose"
+            cmd = ("check", "--memory-json") + (
+                ("--max-concurrent-workers", str(maxconworkers)) if maxconworkers is not None else ()
+            ) + (f,)
+            code, out, err = r.goose(*cmd)
+            try:
+                rep = json.loads(out) if code == 0 else None
+            except ValueError:
+                rep = None
+            if not rep or rep.get("version") != 2:
+                r.fail(f"memory-xval-json {stem}", out + err)
+                return
+            if require_program_bounded is None:
+                require_program_bounded = not worker
+            main = rep.get("main", {})
+            total = rep.get("total", {})
+            ws = rep.get("workers", [])
+            conc = rep.get("concurrency", {})
+            conc_ok = isinstance(conc, dict) and "bounded" in conc and "maxConcurrentWorkers" in conc
+            if maxconworkers is not None:
+                conc_ok = conc_ok and (conc.get("maxConcurrentWorkers") == maxconworkers
+                                      and conc.get("bounded") is True
+                                      and conc.get("source") == "--max-concurrent-workers")
+            else:
+                conc_ok = conc_ok and (conc.get("maxConcurrentWorkers") is None
+                                      and conc.get("bounded") is False)
+            shape_ok = (prog_shape_ok(main) and all(prog_shape_ok(w) for w in ws)
+                        and isinstance(rep.get("excludes"), list) and bool(rep["excludes"]))
+            if not (shape_ok and conc_ok):
+                r.fail(f"memory-xval-schema {stem}", json.dumps(rep))
+                return
+            needs_build = worker or bool(ws)
+            if not needs_build:
+                code, out, err = r.goose("run", "-DGS_STACK_WATERMARK_JSON=1", f)
+                recs = wm_records(err) if code == 0 else None
+            elif r.cc:
+                exe = gendir / f"{stem}{tc.EXE_SUFFIX}"
+                code, out, err = r.goose("build", "-DGS_STACK_WATERMARK_JSON=1", "-o", exe, f)
+                if code == 0:
+                    code, out, err = tc.run_capture([exe])
+                recs = wm_records(err) if code == 0 else None
+            else:
+                r.ok(f"memory-xval {stem} (no cc)")
+                return
+            if recs is None or not recs:
+                r.fail(f"memory-xval {stem}", out + err)
+                return
+            if any(not all(0 <= rg.get("currentBytes", -1) <= rg.get("regionHighWatermarkBytes", -2)
+                           for rg in rec.get("regions", []))
+                   or rec.get("version") != 1 or rec.get("recordType") != "exit"
+                   for rec in recs):
+                r.fail(f"memory-xval-record {stem}", json.dumps(recs[:2]))
+                return
+            rec = next((x for x in recs if x.get("thread") == "main"), None)
+            good = rec is not None and kind_and_bound_ok(main, rec["regions"]) if rec else False
+            wrecs = [x for x in recs if x.get("thread") != "main"]
+            if good and worker:
+                # Original strict single-worker cross-check.
+                good = (len(ws) == 1 and len(wrecs) == 1
+                        and ws[0].get("classification") == "bounded")
+                if good:
+                    for st in ws[0].get("stacks", []):
+                        if st.get("classification") != "bounded":
+                            good = False
+                            break
+                        obs = next((rg for rg in wrecs[0].get("regions", [])
+                                    if rg.get("index") == st.get("index")), None)
+                        if not obs or obs.get("regionHighWatermarkBytes", 1 << 62) > st["boundBytes"]:
+                            good = False
+                            break
+            elif good and ws:
+                # Multi-worker / mixed programs: every worker runtime record must
+                # match at least one static worker summary in region count, kind
+                # layout and all statically bounded stack bounds.
+                good = len(wrecs) > 0
+                for wr in wrecs:
+                    if not any(kind_and_bound_ok(w, wr["regions"]) for w in ws):
+                        good = False
+                        break
+            if good and require_program_bounded:
+                good = (main.get("classification") == "bounded"
+                        and total.get("classification") == "bounded"
+                        and all(x.get("programPeakLiveMemoryBytes", 1 << 62) <= total["boundBytes"]
+                                for x in recs))
+            if good and total.get("classification") == "bounded":
+                good = all(x.get("programPeakLiveMemoryBytes", 1 << 62) <= total["boundBytes"]
+                           for x in recs)
+            if good:
+                r.ok(f"memory-xval {stem}")
+            else:
+                r.fail(f"memory-xval {stem}", (out + err) + "\n" + json.dumps(rep)[:2000])
+
+        for stem, worker in (("memory_reuse_sequential", False),
+                             ("memory_nested_calls", False),
+                             ("memory_branch_capacity", False),
+                             ("memory_bounded_loop", False),
+                             ("memory_worker_bounds", True)):
+            cross_validate(stem, worker)
+        cross_validate("memory_multi_workers", require_program_bounded=False)
+        cross_validate("memory_multi_workers", maxconworkers=8, require_program_bounded=False)
+        cross_validate("memory_worker_dedicated", require_program_bounded=False)
+        cross_validate("memory_dedicated_globals", require_program_bounded=False)
+
+        # Multi-worker static summary regression: 3 distinct thread_fn entries
+        # used to dangle wsums pointers on vector<WorkerInfo> reallocation.
+        mw = HERE / "runtime" / "memory_multi_workers.goose"
+        code, out, err = r.goose("check", "--memory-json", mw)
+        try:
+            mrep = json.loads(out) if code == 0 else None
+        except ValueError:
+            mrep = None
+        ws = mrep.get("workers", []) if mrep else []
+        good = (mrep is not None and "warning:" not in err and "error:" not in err
+                and [w.get("name") for w in ws] == ["alpha", "beta", "gamma"]
+                and [w.get("boundBytes") for w in ws] == [8192, 16384, 32768]
+                and all(w.get("classification") == "bounded" for w in ws)
+                and mrep.get("concurrency", {}).get("bounded") is False
+                and mrep.get("total", {}).get("classification") != "bounded")
+        if good:
+            r.ok("memory multi-worker static bounds")
+        else:
+            r.fail("memory multi-worker static bounds", out + err)
+
+        # CLI contract: --max-concurrent-workers validation, JSON report conflict,
+        # and pure stdout JSON when --memory-report/--stacks also write stderr.
+        cli_good = True
+        cli_detail = ""
+        for badval in ("0", "-3", "abc", "1x", "9223372036854775808"):
+            code, out, err = r.goose("check", "--memory-json", mw, "--max-concurrent-workers", badval)
+            if code != 1 or "--max-concurrent-workers takes a positive integer >= 1" not in err:
+                cli_good = False
+                cli_detail += f"bad value {badval}: rc={code} {err}\n"
+        code, out, err = r.goose("check", "--memory-json", mw, "--max-concurrent-workers")
+        if code != 1 or "--max-concurrent-workers" not in err:
+            cli_good = False
+            cli_detail += f"missing value: rc={code} {err}\n"
+        for conflict in ("--claims-json", "--hir-json"):
+            code, out, err = r.goose("check", "--memory-json", conflict, mw)
+            if code != 1 or "separate JSON reports" not in err:
+                cli_good = False
+                cli_detail += f"{conflict}: rc={code} {err}\n"
+        code, out, err = r.goose("check", "--memory-json", "--memory-report", "--stacks", mw)
+        try:
+            jout = json.loads(out) if code == 0 else None
+        except ValueError:
+            jout = None
+        if not jout or jout.get("version") != 2 or "data stacks" not in err:
+            cli_good = False
+            cli_detail += f"stdout purity: rc={code}\n"
+        if cli_good:
+            r.ok("memory report CLI contract")
+        else:
+            r.fail("memory report CLI contract", cli_detail)
     r.show_task(memory_report)
     # Keep the operands at or below the element limit. Only the packed
     # layout, including length headers, padding and tags, exceeds it (§10.4).
@@ -3126,7 +3348,7 @@ fn main() { qput(3); qput(4); print(start, relay(), other(), safe()); }
                     r.fail(f"compiler {name}", out + err)
                 else:
                     r.ok(f"compiler {name}")
-        for name in ("compiler_roots", "compiler_containers"):
+        for name in ("compiler_roots", "compiler_containers", "compiler_memreport"):
             r.show_task(compiler_unit, name)
         r.show_task(compiler_unit, "compiler_process",
                     [HERE.parent / "src" / name for name in ("process.cpp", "progress.cpp")],
@@ -3150,6 +3372,7 @@ fn main() { qput(3); qput(4); print(start, relay(), other(), safe()); }
                     r.ok(f"runtime {name}")
         r.show_task(runtime_lifecycle, "runtime_threads_lifecycle", "threads")
         r.show_task(runtime_lifecycle, "runtime_trim_memory", "runtime")
+        r.show_task(runtime_lifecycle, "runtime_memstats", "runtime")
 
         # Library builds' C hosts, each built with the C the compiler writes for
         # its program (--header). host_exit's ends the program with goose_exit
@@ -3157,10 +3380,11 @@ fn main() { qput(3); qput(4); print(start, relay(), other(), safe()); }
         # while a worker still runs is a runtime error. export's and
         # bce_export_entry's call the exports' wrappers, which only a C host
         # may (§7.11).
-        def host_program(sub, stem, hostc, runs):
+        def host_program(sub, stem, hostc, runs, defines=()):
             src = HERE / sub / f"{stem}.goose"
             cfile = gendir / f"{stem}.c"
-            code, out, err = r.goose("-O1", "--header", gendir / f"{stem}.h", "-o", cfile, src)
+            code, out, err = r.goose("-O1", *[f"-D{d}" for d in defines],
+                                    "--header", gendir / f"{stem}.h", "-o", cfile, src)
             if code != 0:
                 r.fail(f"host cgen {stem}.goose", out + err)
                 return
@@ -3183,6 +3407,9 @@ fn main() { qput(3); qput(4); print(start, relay(), other(), safe()); }
                     (("export_host", []), ("export_host_early", ["early"])))
         r.show_task(host_program, "optimizer", "bce_export_entry", "bce_export_entry_host.c",
                     (("bce_export_entry_host", []),))
+        r.show_task(lambda: host_program(
+            "runtime", "watermark_library", "watermark_library_host.c",
+            (("watermark_library_host", []),), defines=("GS_STACK_WATERMARK_JSON=1",)))
 
         # The same coverage test through clang, release and debug. A compiler
         # that accepts more C than the standard does is not what checks the

@@ -1106,6 +1106,12 @@ inline string CodeGen::GlobalLenLv(VarDef *d) {
 inline void CodeGen::InitGlobalStack(VarDef *d) {
     auto stk = gstks[d];
     globalregions++;
+    {
+        auto info = ClassifyStackType(d->type, nullptr);
+        if (info.cls != MemClass::Bounded && !info.reason.empty())
+            info.reason = "dedicated global stack: " + info.reason;
+        globalStackSlots.push_back(info);
+    }
     L("gs_stack_init(", stk, ");");
     if (stackwatermark) L("gs_wm_register();");
     if (IsResz(d->type) && IsFrameObj(d->type)) {
@@ -1119,6 +1125,10 @@ inline void CodeGen::InitGlobalStack(VarDef *d) {
     if (d->reusable) {
         auto &p = gpools[d];
         globalregions++;
+        StackSlotInfo fl;
+        fl.cls = MemClass::Unbounded;
+        fl.reason = "dedicated global stack: reusable pool freelist can grow with its pool";
+        globalStackSlots.push_back(fl);
         L("gs_stack_init(", p.second, ");");
         if (stackwatermark) L("gs_wm_register();");
         L(p.first, ".base = ", Top(p.second), ";");
@@ -1179,15 +1189,21 @@ inline void CodeGen::EmitProgramInit() {
     if (library) {
         auto hostexport = sharedlibrary
             ? "#ifdef _WIN32\n__declspec(dllexport)\n#endif\n" : "";
+        // Watermark observation deliberately stays open after goose_init so
+        // export fn calls from the host are observed; the main thread
+        // program's final report and leave happen at goose_exit (or earlier
+        // on demand through gs_wm_snapshot_*).
         Append(code, hostexport, "void goose_init(int argc, char **argv) {\n"
                      "    if (gs_program_initialized) return;\n"
                      "    GS_SIMD_REQUIRE();\n    gs_program_init(argc, argv);\n",
                      MainCall(),
-                     stackwatermark ? "    gs_wm_report();\n    gs_wm_leave();\n" : "",
                      "    gs_entry_state = 1;\n}\n\n");
         Append(code, hostexport, "void goose_exit(void) {\n"
                      "    if (!gs_program_initialized) return;\n"
-                     "    gs_entry_state = 0;\n"
+                     "    gs_entry_state = 0;\n",
+                     stackwatermark ? (stackwatermarkjson ? "    gs_wm_report_json();\n"
+                                                           : "    gs_wm_report();\n") : "",
+                     stackwatermark ? "    gs_wm_leave();\n" : "",
                      "    gs_rt_stop();\n"
                      "    gs_aligned_free(gs_stks);\n"
                      "    gs_stks = NULL;\n"
@@ -1290,7 +1306,9 @@ inline string CodeGen::ExportHeader() {
     // The scalar aliases as the runtime defines them (runtime.h), which the
     // exported signatures and the type definitions spell their scalars by;
     // a host's unit that has them already may repeat them.
-    string header = "#pragma once\n#include <stdint.h>\n"
+    string header = "#pragma once\n";
+    if (stackwatermark) header += "#include <stddef.h>\n";
+    header += "#include <stdint.h>\n"
                     "#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)\n"
                     "#define GS_ALIGN1 __attribute__((aligned(1)))\n"
                     "#else\n#define GS_ALIGN1\n#endif\n"
@@ -1309,6 +1327,11 @@ inline string CodeGen::ExportHeader() {
     header += "#ifdef __cplusplus\nextern \"C\" {\n#endif\n"
               "void goose_init(int argc, char **argv);\n"
               "void goose_exit(void);\n";
+    if (stackwatermark)
+        header += "size_t gs_wm_snapshot_json_buf(char *buf, size_t cap);\n"
+                  "void gs_wm_snapshot_report(void);\n"
+                  "void gs_wm_snapshot_json(void);\n"
+                  "void gs_wm_reset_peak(void);\n";
     header += exportprotos;
     header += "#ifdef __cplusplus\n}\n#endif\n";
     return header;
@@ -1321,7 +1344,9 @@ inline void CodeGen::EmitMain() {
     Append(code, "int main(int argc, char **argv) {\n    GS_SIMD_REQUIRE();\n"
                  "    gs_raise_main_stack();\n    gs_program_init(argc, argv);\n",
            MainCall(), "    gs_rt_stats();\n",
-           stackwatermark ? "    gs_wm_report();\n    gs_wm_leave();\n" : "",
+           stackwatermark ? (stackwatermarkjson ? "    gs_wm_report_json();\n"
+                                                 : "    gs_wm_report();\n") : "",
+           stackwatermark ? "    gs_wm_leave();\n" : "",
            "    return 0;\n}\n");
 }
 

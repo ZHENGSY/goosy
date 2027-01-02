@@ -1,0 +1,7 @@
+buflen=80000 live_grew=1 peak_grew=1
+json_size=1 prefix_ok=1 trunc_ok=1 cap1_ok=1
+reset_ok=1 snapshot_nondestructive=1
+kinds_present=1
+after_exit_empty=1
+reinit_fresh=1 reinit_peak_reset=1
+lib wm host ok

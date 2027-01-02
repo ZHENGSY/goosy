@@ -3,19 +3,23 @@
 **Author:** Simon Zheng
 
 **Status:** Phase 1 (compile-time memory report: `--memory-report` /
-`--memory-json`) and Phase 2 (opt-in runtime watermarks:
-`-DGS_STACK_WATERMARK=1`) are implemented as opt-in tooling; Phase 3
-(enforcement/bounded mode) remains Proposed / research. The default memory
-model, default code generation, ABI, and failure semantics are unchanged.
-The classification is deliberately partial: bounded means a constant-size
-fixed or statically limited value was proved for every recorded stack-slot
-use; growable, runtime-capacity, dynamic and unclassified uses are
-`unknown/unbounded` ("not statically proved").
+`--memory-json` schema version 2) and Phase 2 (opt-in runtime watermarks:
+`-DGS_STACK_WATERMARK=1` text or `-DGS_STACK_WATERMARK_JSON=1` JSON) are
+implemented as opt-in tooling; Phase 3 (enforcement/bounded mode) remains
+Proposed / research. The default memory model, default code generation, ABI,
+and failure semantics are unchanged. Classification is strict three-state:
+`bounded` (statically proven finite bound), `unknown` (analysis cannot prove a
+bound from available input/runtime/contract information), and `unbounded`
+(the construct permits growth with no static upper bound). See
+[`goosy-memory-report-schema.md`](goosy-memory-report-schema.md) for schema
+v2 field/unit/null rules, compatibility policy, and exact `M(t)` /
+`region_high_watermark` / `program_peak_live_memory` definitions.
 
 Related: [`goosy-design-boundaries.md`](goosy-design-boundaries.md) (domain
 boundaries), [`goosy-roadmap.md`](goosy-roadmap.md) (admission rules and
-invariants), [`goose_spec.md`](goose_spec.md) §1.2/§1.3/§10.3/§10.4 and
-[`implementation.md`](implementation.md) (data-stack runtime).
+invariants), [`goose_spec.md`](goose_spec.md) §1.2/§1.3/§10.3/§10.4,
+[`implementation.md`](implementation.md) (data-stack runtime), and
+[`goosy-memory-report-schema.md`](goosy-memory-report-schema.md).
 
 ## 1. The three bounds must be kept separate
 
@@ -66,19 +70,25 @@ provably bounded under stated conditions.
 
 ### Phase 1 (implemented, opt-in): compile-time memory report
 
-Add a compiler report (no codegen/ABI change) that classifies each data stack
-as:
+The compiler report (no codegen/ABI change) now uses strict three states:
 
-- **bounded** with a constant capacity (fixed/limited arrays and provable
-  caps), or
-- **unknown/unbounded** with a reason (unrestricted input growth, unbounded
-  loop/recursion, dynamic capacity, etc.), and optionally a symbolic
-  input-dependent formula where cheap and sound.
+- **bounded** with a constant capacity (fixed-size values and statically
+  capacity-limited `T[..k]` arrays), with the maximum retained over sequential
+  reuse of one slot and separate slot bounds summed for simultaneously live
+  call-offset stacks;
+- **unknown** where the analysis cannot prove a bound from available
+  input/runtime/contract information (variable-length `T[]`, runtime-capacity
+  `T[..]`, bytes temporaries, unclassified uses);
+- **unbounded** where the construct permits growth with no static upper bound
+  (growable `T[>..]`/`T[>..<]`, resizable values, reusable-pool freelists).
 
-It should reuse existing stack assignment data, limited-array capacities, and
-constant evaluation. Its value is honest explicitness:
-`unbounded` means “no finite static bound is proved”, not “will OOM”.
-Suggested output shape:
+It reuses existing stack assignment data and constant/low-level stack slot
+types. The value is honest explicitness: `unknown` or `unbounded` is not a
+claim that the program will run out of memory, and `unknown` is distinct from a
+construct that explicitly permits unbounded growth. Schema version 2, byte
+units, null rules, compatibility policy, and per-stack/dedicated/total merge
+rules are in [`goosy-memory-report-schema.md`](goosy-memory-report-schema.md).
+Example output shape:
 
 ```text
 Memory Analysis
@@ -97,11 +107,21 @@ classification.
 
 ### Phase 2 (implemented, opt-in): runtime watermark/peak observation
 
-Reuse the existing bump pointers to record per-stack high-water marks and the
-simultaneous total `M(t)`/`M_peak` across threads. Some hooks already exist
-(`--stacks`, `-DGS_STACK_STATS=1` per-thread-program stack/region reporting,
-`trim_memory`). Keep this **off by default** so the default zero-cost model is
-unchanged; it is profiling/diagnostics, not enforcement.
+Reuse the existing bump pointers to record per-region
+`region_high_watermark` and the simultaneous total
+`M(t)`/`program_peak_live_memory = max_t M(t)` across active thread programs.
+`M(t)` sums `U_r(t) = max(0, top_r(t) - base_r)` over currently live regions;
+a finished worker (normal exit or contained abort) is removed from `M(t)`;
+within one thread program high-water persists across sequential scope reuse
+and resets when a new thread program registers its regions. Both text
+(`GS_STACK_WATERMARK=1`) and machine-readable JSON
+(`GS_STACK_WATERMARK_JSON=1`) are opt-in, off by default; default generated C
+and ABI are byte-identical. Some hooks already exist (`--stacks`,
+`-DGS_STACK_STATS=1`, `trim_memory`); this remains observation/diagnostics,
+never a worst-case proof or enforcement. Exact definitions are in
+[`goosy-memory-report-schema.md`](goosy-memory-report-schema.md). Static
+report/runtime watermark cross-validation fixtures now check bounded observed
+high-water and program peak against static bounds where available.
 
 ### Phase 3 (defer until phases 1–2 prove useful): optional bounded mode
 
@@ -128,8 +148,8 @@ stack reuse.
   (Phase 1) plus opt-in runtime watermarks/peak reporting (Phase 2). They add
   real diagnostic value, align with existing `--stacks`/`trim_memory`/stack
   assignment, and can be implemented without touching default codegen,
-  ABI, or the memory model. Mark them **Proposed** until a design note and
-  fixture evidence exist.
+  ABI, or the memory model. Phase 1 and Phase 2 are now implemented; the next
+  arranged tooling step is M-MEM-2 in §5.
 - **No, not as a core default goal yet:** recoverable OOM handling and
   guaranteed bounded memory for all programs. They conflict with the
   no-capacity-check bump model, abort semantics, and zero-runtime-cost default;
@@ -143,7 +163,32 @@ stack reuse.
   is bounded." That is a stronger, more honest capability than a blanket
   memory-limit feature.
 
-## 5. Evidence needed if this becomes a design note/milestone
+## 5. Differentiation goals and implementation arrangement
+
+The differentiating value for Goosy is not "memory safety" in general — Goose,
+Rust, and others already provide strong memory safety. It is **memory
+structure that the compiler knows and can report honestly, paired with
+optional observation of what actually happened**, without changing the
+no-heap data-stack model or adding default runtime cost. Ordinary programs stay
+on the existing bump-pointer fast path; resource-sensitive users can opt into
+a proof/observation workflow.
+
+| Track | Status | Scope | Why it matters for Goosy |
+|---|---|---|---|
+| **M-MEM-1 — Compile-time report + opt-in runtime watermarks** | **Implemented** | `--memory-report`, `--memory-json` (schema v2), `-DGS_STACK_WATERMARK=1` / `-DGS_STACK_WATERMARK_JSON=1`. Structural `N`, reservation configuration, strict `bounded`/`unknown`/`unbounded` classification with reasons; per-region high-water and simultaneous `M(t)`/`program_peak_live_memory`; static-dynamic cross-validation fixtures. Default C/ABI unchanged. | No other mainstream target exposes this combination directly from a statically assigned stack structure. It turns Goose's structural bound into an honest partial capacity/peak report instead of a false promise. |
+| **M-MEM-2 — Profile and budget workflow tooling** | **Partially implemented / remaining tooling arranged** | Machine-readable opt-in watermark/profile output and cross-validation checks exist. Remaining: a `tools/memreport.py` workflow correlating static `--memory-json` with runtime profiles (per-stack proven bound vs. observed high-water, simultaneous peak, unknown/unbounded reasons, worker/thread-cap accounting) and CI gates (e.g. require bounded main stacks or check an observed peak against a supplied budget). Tooling only; no compiler semantics change or default hooks. | Completes the proof/observation loop for CI, capacity planning, embedded/WASM preparation, and regression detection. It makes Goosy's structural stack knowledge actionable without pretending the analysis is complete. |
+| **M-MEM-3 — Opt-in bounded execution mode** | **Proposed / design-gated** | A separate execution mode/target that enforces a supplied budget at page/chunk granularity and reports a distinct resource failure instead of silently exceeding the budget. Never the default; requires a design note and admission review. | This would give Goosy a bounded *runtime* variant for embedded/WASM/quota-sensitive deployments, while preserving the zero-runtime-cost default. Revisit after M-MEM-2 proves the workflow is useful. |
+| **Research — input constraints and resource complexity** | **Long-term research** | Caller-supplied input constraints that turn `unknown` entries into concrete conservative budgets; symbolic `M = f(input size, control paths, concurrency)` analysis over stack reuse. | Could become a genuinely unique static-analysis capability, but general resource bounds are undecidable; start with single-data-structure symbolic bounds only after M-MEM-2 evidence. |
+
+Explicitly **not** arranged as core goals:
+
+- recoverable OOM or mandatory budget enforcement in the default memory model
+  (conflicts with bump-pointer growth, abort semantics, and zero-runtime-cost);
+- memory budgets as `uses`/effect-row language syntax (conflates authority with
+  resources and promises more than the compiler can prove);
+- a heap/allocator, GC, or runtime quota layer as a way to obtain boundedness.
+
+## 6. Evidence needed if this becomes a design note/milestone
 
 - Positive/negative fixtures covering fixed arrays, limited arrays,
   growable arrays driven by bounded vs. unrestricted inputs, recursion,
